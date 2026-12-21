@@ -12,8 +12,10 @@ Must:
   The server has a limit on the maximum chain length a request may give, set by the command-line argument
     `--max-chain-length`, `5` when not given. A request whose maximum chain length is less than `1` or greater than the
     limit is rejected. A request that gives no maximum chain length uses the limit.
+  The time limit of SQL queries is set by the command-line argument `--sql-timeout`, in seconds, `5` when not given.
   The server exits with a non-zero status when no allowed directory is given, when one cannot be resolved to an
-    existing directory, or when `--max-chain-length` is not a positive integer.
+    existing directory, when `--max-chain-length` is not a positive integer, or when `--sql-timeout` is not a positive,
+    finite number.
   Every request names the model it queries. No model selection is kept between requests.
   The derived relationships in the SQL database use the server's limit on the maximum chain length.
   Every tool is marked as read-only.
@@ -72,8 +74,18 @@ Tasks:
   [x] #1 Offer `probable_duplicates`, `relationships_between`, `relationships_of`, and `derive_from_relationship` once
     their analysis exists.
   [x] #2 Offer `describe_sql_schema` and `query_sql` once the SQL database exists.
-  [ ] #3 Add the command-line argument `--sql-timeout`, the number of seconds after which a SQL query is stopped,
+  [x] #3 Add the command-line argument `--sql-timeout`, the number of seconds after which a SQL query is stopped,
     `5` when not given, and use it in place of the fixed limit in ./sql_database.sdd.
+
+Scenario: invalid SQL timeout
+  When the server is started with `--sql-timeout 0`, `--sql-timeout -1`, or `--sql-timeout inf`
+  Then the server exits with a non-zero status
+
+Scenario: SQL timeout from the command line
+  Given the server is started with `--sql-timeout 0.3`
+  When a client runs a SQL query that never ends
+  Then the query is rejected after about 0.3 seconds, with a reason that states 0.3 seconds
+  And the schema description states 0.3 seconds
 
 Scenario: invalid server limit
   When the server is started with `--max-chain-length 0`

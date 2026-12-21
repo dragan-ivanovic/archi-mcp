@@ -323,6 +323,15 @@ def test_query_that_runs_too_long():
 
 def test_default_time_limit_is_five_seconds():
     assert sql.TIME_LIMIT == 5
+    assert any("5 seconds" in note for note in sql.describe_schema()["notes"])
+
+
+def test_time_limit_given_when_the_database_is_built():
+    db = sql.SqlDatabase(build([element("a")]), time_limit=0.2)
+    endless = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c"
+    with pytest.raises(sql.SqlError, match="stopped after 0.2 seconds"):
+        db.query(endless)
+    assert any("0.2 seconds" in note for note in sql.describe_schema(time_limit=0.2)["notes"])
 
 
 # Scenario: SQL error

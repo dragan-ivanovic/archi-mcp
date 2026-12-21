@@ -83,13 +83,14 @@ instructions.
 ## Run
 
 ```sh
-archimate-mcp --allowed-dir DIR [--allowed-dir DIR ...] [--max-chain-length N]
+archimate-mcp --allowed-dir DIR [--allowed-dir DIR ...] [--max-chain-length N] [--sql-timeout SECONDS]
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--allowed-dir DIR` | A directory whose models may be read, subfolders included. At least one is required. |
 | `--max-chain-length N` | The longest derivation chain a request may ask for, and the length used when it asks for none. Default 5. |
+| `--sql-timeout SECONDS` | The time after which a SQL query is stopped, in seconds, such as `5` or `0.5`. Default 5. |
 
 The server logs to stderr only; stdout carries the MCP protocol. It exits with status 2 when the options are wrong.
 
@@ -124,7 +125,7 @@ form `{items, total, limit, offset}`.
 **SQL.** `query_sql` runs one statement against an in-memory SQLite database built from the model: elements,
 relationships, views and their members, specializations, and properties. Derived relationships are in a separate
 table, one row per chain, computed for the whole model the first time a query reads it. Only statements that read are
-allowed, a query is stopped after 5 seconds, and nothing is written to disk.
+allowed, a query is stopped after 5 seconds (`--sql-timeout`), and nothing is written to disk.
 
 **Derived relationships** have no id. Each one lists the ids of the modeled relationships in its chain, so it can be
 explained or checked. For example, the structural and serving types given to `relationships_of` return everything an
