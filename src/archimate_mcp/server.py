@@ -9,15 +9,16 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from archimate_mcp import queries
+from archimate_mcp import derivation, duplicates, queries
 from archimate_mcp.archi_reader import ReaderError
+from archimate_mcp.model import Model
 from archimate_mcp.model_store import ModelStore, ModelUnavailable
 from archimate_mcp.path_policy import ConfigurationError, PathPolicy, PathRejected
 
@@ -28,7 +29,9 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempot
 INSTRUCTIONS = """\
 Read-only access to ArchiMate models made with Archi (.archimate files). Every tool needs `model`, the absolute path
 of the model file. Find tools return summaries; use the get tools for full records. Types use Archi's names, such as
-ApplicationService or ServingRelationship. Results are paged: check `total` against the items returned."""
+ApplicationService or ServingRelationship. Results are paged: check `total` against the items returned.
+Derived relationships follow the ArchiMate 3.2 derivation rules; each lists the modeled relationships of its
+chain, so it can be explained or checked."""
 
 ModelPath = Annotated[str, Field(description="Absolute path of the .archimate model file to query.")]
 Id = Annotated[str, Field(description="Id of the item, as given in the model file.")]
@@ -47,12 +50,21 @@ RelatedId = Annotated[str | None, Field(description="Id of an element or relatio
 Limit = Annotated[int | None, Field(description="Most items to return, 1 to 1000; 100 when not given.")]
 Offset = Annotated[int, Field(description="Number of items to skip, for the next page.")]
 
-REJECTIONS = (PathRejected, ModelUnavailable, ReaderError, queries.QueryError)
+ChainLength = Annotated[
+    int | None, Field(description="Most relationships in one derivation chain; the server limit when not given.")
+]
+Direction = Annotated[
+    Literal["outgoing", "incoming"],
+    Field(description="outgoing: relationships from the element; incoming: relationships to it."),
+]
+
+REJECTIONS = (PathRejected, ModelUnavailable, ReaderError, queries.QueryError, derivation.DerivationError)
 
 
 def build_server(store: ModelStore, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH) -> MCPServer:
-    """Register the read tools. `max_chain_length` bounds the derivation tools once they exist."""
+    """Register the read tools. `max_chain_length` is the largest chain length a derivation request may give."""
     server = MCPServer(name="archimate-mcp", instructions=INSTRUCTIONS)
+    max_chain_length_limit = max_chain_length
 
     def answer(query: Callable[..., Any], model: str, *args: Any, **kwargs: Any) -> Any:
         try:
@@ -150,7 +162,109 @@ def build_server(store: ModelStore, max_chain_length: int = DEFAULT_MAX_CHAIN_LE
         """Summaries of the views in which an element or relationship appears."""
         return answer(queries.views_containing, model, id, limit=limit, offset=offset)
 
+    @server.tool(annotations=READ_ONLY)
+    def probable_duplicates(model: ModelPath, limit: Limit = None, offset: Offset = 0) -> dict[str, Any]:
+        """Groups of elements of the same type whose names match after normalization, for a modeler to review."""
+
+        def groups(m: Model) -> dict[str, Any]:
+            rows = [
+                {"type": g.type, "normalized_name": g.normalized_name,
+                 "elements": [queries.element_summary(e) for e in g.elements]}
+                for g in duplicates.probable_duplicates(m)
+            ]
+            return queries.paginate(rows, limit, offset)
+
+        return answer(groups, model)
+
+    @server.tool(annotations=READ_ONLY)
+    def relationships_between(
+        model: ModelPath,
+        id_a: Annotated[str, Field(description="Id of one element.")],
+        id_b: Annotated[str, Field(description="Id of the other element.")],
+        max_chain_length: ChainLength = None,
+        limit: Limit = None,
+        offset: Offset = 0,
+    ) -> dict[str, Any]:
+        """Modeled relationships between two elements in either direction, then the relationships derived from either
+        element to the other, each with the chain of modeled relationships it is derived from."""
+        length = _chain_length(max_chain_length, max_chain_length_limit)
+        return answer(
+            lambda m: queries.paginate(
+                _found_rows(m, derivation.relationships_between(m, id_a, id_b, max_length=length)), limit, offset
+            ),
+            model,
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    def relationships_of(
+        model: ModelPath,
+        id: Annotated[str, Field(description="Id of the element.")],
+        direction: Direction = "outgoing",
+        types: Types = None,
+        max_chain_length: ChainLength = None,
+        limit: Limit = None,
+        offset: Offset = 0,
+    ) -> dict[str, Any]:
+        """Modeled and derived relationships from an element (or to it, when incoming). For example, the structural
+        and serving types give everything an element contains and serves, directly or through its parts. The type
+        filter applies to the relationships returned, not to their chains."""
+        length = _chain_length(max_chain_length, max_chain_length_limit)
+
+        def found(m: Model) -> dict[str, Any]:
+            wanted = queries.checked_types(types)
+            result = derivation.relationships_of(m, id, direction=direction, types=wanted, max_length=length)
+            return queries.paginate(_found_rows(m, result), limit, offset)
+
+        return answer(found, model)
+
+    @server.tool(annotations=READ_ONLY)
+    def derive_from_relationship(
+        model: ModelPath,
+        id: Annotated[str, Field(description="Id of a modeled relationship.")],
+        max_chain_length: ChainLength = None,
+        limit: Limit = None,
+        offset: Offset = 0,
+    ) -> dict[str, Any]:
+        """The relationships derived from chains that include a modeled relationship."""
+        length = _chain_length(max_chain_length, max_chain_length_limit)
+        return answer(
+            lambda m: queries.paginate(
+                [_derived_record(m, x) for x in derivation.derive_from_relationship(m, id, max_length=length)],
+                limit, offset,
+            ),
+            model,
+        )
+
     return server
+
+
+def _chain_length(requested: int | None, limit: int) -> int:
+    if requested is None:
+        return limit
+    if not 1 <= requested <= limit:
+        raise ToolError(f"max_chain_length must be between 1 and the server limit {limit}, not {requested}")
+    return requested
+
+
+def _derived_record(model: Model, x: derivation.Derived) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "derived": True, "type": x.type,
+        "source": queries.relationship_end(model, x.source), "target": queries.relationship_end(model, x.target),
+        "chain": list(x.chain), "specialization": x.specialization.name if x.specialization else None,
+    }
+    if x.type == "AccessRelationship":
+        record["access_type"] = x.access_type
+    if x.type == "InfluenceRelationship":
+        record["influence_strength"] = x.influence_strength
+    return record
+
+
+def _found_rows(model: Model, found: derivation.Found) -> list[dict[str, Any]]:
+    """Modeled relationships as summaries, ordered by name, then the derived ones in full, ordered by chain."""
+    modeled = sorted(found.modeled, key=lambda r: (r.name, r.id))
+    return [{**queries.relationship_summary(r), "derived": False} for r in modeled] + [
+        _derived_record(model, x) for x in found.derived
+    ]
 
 
 def _positive_int(text: str) -> int:

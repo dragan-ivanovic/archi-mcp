@@ -261,3 +261,14 @@ def test_element_in_several_views(model):
 def test_views_containing_an_unknown_id(model):
     with pytest.raises(q.QueryError, match="nope"):
         q.views_containing(model, "nope")
+
+
+# Scenario: derived relationships are not listed with modeled ones
+def test_derived_relationships_are_not_listed_with_modeled_ones():
+    m = Model.build(
+        elements=[el("a", "A"), el("b", "B"), el("c", "C")],
+        relationships=[rel("ab", "CompositionRelationship", "a", "b"), rel("bc", "CompositionRelationship", "b", "c")],
+    )
+    page = q.find_relationships(m)
+    assert sorted(ids(page)) == ["ab", "bc"]
+    assert page["total"] == 2

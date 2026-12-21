@@ -51,7 +51,7 @@ def get_element(model: Model, id_: str) -> Record:
     element = model.elements.get(id_)
     if element is None:
         raise QueryError(f"the model has no element with the id {id_!r}")
-    return {**_element_summary(element), "documentation": element.documentation, "placeholder": element.placeholder,
+    return {**element_summary(element), "documentation": element.documentation, "placeholder": element.placeholder,
             **_folder(element), "properties": _properties(element)}
 
 
@@ -59,7 +59,7 @@ def get_relationship(model: Model, id_: str) -> Record:
     rel = model.relationships.get(id_)
     if rel is None:
         raise QueryError(f"the model has no relationship with the id {id_!r}")
-    record = {**_relationship_summary(rel), "source": _end(model, rel.source), "target": _end(model, rel.target),
+    record = {**relationship_summary(rel), "source": relationship_end(model, rel.source), "target": relationship_end(model, rel.target),
               "documentation": rel.documentation, **_folder(rel), "properties": _properties(rel)}
     if rel.type == "AccessRelationship":
         record["access_type"] = rel.access_type
@@ -97,7 +97,7 @@ def find_elements(
     tests = _common_tests(name, types, specialization, container, location, property_key, property_value)
     if placeholder is not None:
         tests.append(lambda e: e.placeholder is placeholder)
-    return _page(_matching(model.elements.values(), tests), _element_summary, limit, offset)
+    return _page(_matching(model.elements.values(), tests), element_summary, limit, offset)
 
 
 def find_relationships(
@@ -123,7 +123,7 @@ def find_relationships(
         tests.append(lambda r: r.target == target)
     if connected_to is not None:
         tests.append(lambda r: connected_to in (r.source, r.target))
-    return _page(_matching(model.relationships.values(), tests), _relationship_summary, limit, offset)
+    return _page(_matching(model.relationships.values(), tests), relationship_summary, limit, offset)
 
 
 def find_views(
@@ -145,7 +145,7 @@ def find_views(
 def list_specializations(
     model: Model, *, types: Sequence[str] | None = None, limit: int | None = None, offset: int = 0
 ) -> Page:
-    wanted = _checked_types(types)
+    wanted = checked_types(types)
     counts: dict[tuple[str, str], int] = {}
     for item in (*model.elements.values(), *model.relationships.values()):
         if item.specialization is not None:
@@ -157,7 +157,7 @@ def list_specializations(
         if wanted is None or s.concept_type in wanted
     ]
     rows.sort(key=lambda r: (r["name"], r["type"]))
-    return _slice(rows, limit, offset)
+    return paginate(rows, limit, offset)
 
 
 def view_contents(model: Model, view_id: str, *, limit: int | None = None, offset: int = 0) -> Page:
@@ -179,11 +179,11 @@ def views_containing(model: Model, id_: str, *, limit: int | None = None, offset
 # --- helpers
 
 
-def _element_summary(e: Element) -> Record:
+def element_summary(e: Element) -> Record:
     return {"id": e.id, "name": e.name, "type": e.type, "specialization": _spec_name(e)}
 
 
-def _relationship_summary(r: Relationship) -> Record:
+def relationship_summary(r: Relationship) -> Record:
     return {"id": r.id, "name": r.name, "type": r.type, "specialization": _spec_name(r),
             "source": r.source, "target": r.target}
 
@@ -193,7 +193,7 @@ def _view_summary(v: View) -> Record:
 
 
 def _summary(item: Element | Relationship) -> Record:
-    return _relationship_summary(item) if isinstance(item, Relationship) else _element_summary(item)
+    return relationship_summary(item) if isinstance(item, Relationship) else element_summary(item)
 
 
 def _spec_name(item: Element | Relationship) -> str | None:
@@ -208,13 +208,15 @@ def _properties(item: Element | Relationship) -> Record:
     return {key: list(values) for key, values in item.properties.items()}
 
 
-def _end(model: Model, id_: str) -> Record:
+def relationship_end(model: Model, id_: str) -> Record:
+    """The id, kind, name, and type of the element or relationship at one end of a relationship."""
     item = model.elements.get(id_) or model.relationships[id_]
     kind = "element" if isinstance(item, Element) else "relationship"
     return {"id": id_, "kind": kind, "name": item.name, "type": item.type}
 
 
-def _checked_types(types: Sequence[str] | None) -> frozenset[str] | None:
+def checked_types(types: Sequence[str] | None) -> frozenset[str] | None:
+    """The types as a set, or QueryError listing the valid ArchiMate 3.2 types when one is unknown."""
     if types is None:
         return None
     unknown = [t for t in types if t not in ALL_TYPES]
@@ -236,7 +238,7 @@ def _common_tests(
     property_value: str | None,
 ) -> list[Callable[[Any], bool]]:
     tests: list[Callable[[Any], bool]] = []
-    wanted = _checked_types(types)
+    wanted = checked_types(types)
     if name is not None:
         needle = name.casefold()
         tests.append(lambda i: needle in i.name.casefold())
@@ -268,7 +270,8 @@ def _page(items: list[Any], summarize: Callable[[Any], Record], limit: int | Non
             "limit": limit, "offset": offset}
 
 
-def _slice(rows: list[Record], limit: int | None, offset: int) -> Page:
+def paginate(rows: list[Record], limit: int | None, offset: int) -> Page:
+    """Return one page of rows that are already in order, with the total count."""
     limit, offset = _bounds(limit, offset)
     return {"items": rows[offset : offset + limit], "total": len(rows), "limit": limit, "offset": offset}
 

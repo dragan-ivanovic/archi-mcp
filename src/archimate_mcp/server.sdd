@@ -63,7 +63,7 @@ Accepts:
     optional limit and offset
 
 Tasks:
-  [ ] #1 Offer `probable_duplicates`, `relationships_between`, `relationships_of`, and `derive_from_relationship` once
+  [x] #1 Offer `probable_duplicates`, `relationships_between`, `relationships_of`, and `derive_from_relationship` once
     their analysis exists.
 
 Scenario: invalid server limit

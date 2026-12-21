@@ -14,7 +14,8 @@ from archimate_mcp.server import build_server
 
 TOOLS = {
     "get_element", "get_relationship", "get_view", "find_elements", "find_relationships", "find_views",
-    "list_specializations", "view_contents", "views_containing",
+    "list_specializations", "view_contents", "views_containing", "probable_duplicates", "relationships_between",
+    "relationships_of", "derive_from_relationship",
 }
 
 MODEL = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -42,9 +43,9 @@ def models(tmp_path):
     return d
 
 
-def server_for(*dirs):
+def server_for(*dirs, max_chain_length=5):
     policy = PathPolicy.from_allowed_dirs([str(d) for d in dirs], log=io.StringIO())
-    return build_server(ModelStore(policy), max_chain_length=5)
+    return build_server(ModelStore(policy), max_chain_length=max_chain_length)
 
 
 def text(result):
@@ -181,3 +182,146 @@ async def test_stdout_carries_only_mcp_messages(models, tmp_path):
     assert lines, "the server wrote nothing to stdout"
     for line in lines:
         assert json.loads(line)["jsonrpc"] == "2.0"
+
+
+# --- analysis tools
+
+ANALYSIS = b"""<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:archimate="http://www.archimatetool.com/archimate" name="analysis" id="m">
+  <folder name="Application" id="f-app" type="application">
+    <element xsi:type="archimate:ApplicationComponent" name="X" id="X"/>
+    <element xsi:type="archimate:ApplicationComponent" name="C" id="C"/>
+    <element xsi:type="archimate:ApplicationComponent" name="D" id="D"/>
+    <element xsi:type="archimate:ApplicationService" name="Z" id="Z"/>
+    <element xsi:type="archimate:ApplicationService" name="W" id="W"/>
+    <element xsi:type="archimate:ApplicationService" name="EU Sign" id="S1"/>
+    <element xsi:type="archimate:ApplicationService" name="eu  sign" id="S2"/>
+  </folder>
+  <folder name="Technology" id="f-tech" type="technology">
+    <element xsi:type="archimate:Node" name="N1" id="N1"/>
+    <element xsi:type="archimate:Node" name="N2" id="N2"/>
+    <element xsi:type="archimate:Node" name="N3" id="N3"/>
+    <element xsi:type="archimate:Node" name="N4" id="N4"/>
+    <element xsi:type="archimate:Node" name="N5" id="N5"/>
+  </folder>
+  <folder name="Relations" id="f-rel" type="relations">
+    <element xsi:type="archimate:CompositionRelationship" id="XC" source="X" target="C"/>
+    <element xsi:type="archimate:CompositionRelationship" id="CD" source="C" target="D"/>
+    <element xsi:type="archimate:ServingRelationship" id="CZ" source="C" target="Z"/>
+    <element xsi:type="archimate:ServingRelationship" id="XW" source="X" target="W"/>
+    <element xsi:type="archimate:CompositionRelationship" id="N12" source="N1" target="N2"/>
+    <element xsi:type="archimate:CompositionRelationship" id="N23" source="N2" target="N3"/>
+    <element xsi:type="archimate:CompositionRelationship" id="N34" source="N3" target="N4"/>
+    <element xsi:type="archimate:CompositionRelationship" id="N45" source="N4" target="N5"/>
+  </folder>
+</archimate:model>
+"""
+
+
+@pytest.fixture
+def analysis(tmp_path):
+    d = tmp_path / "analysis"
+    d.mkdir()
+    (d / "a.archimate").write_bytes(ANALYSIS)
+    return d
+
+
+async def call(server, tool, **arguments):
+    async with Client(server) as client:
+        return await client.call_tool(tool, arguments)
+
+
+@pytest.mark.anyio
+async def test_relationships_of_through_mcp(analysis):
+    result = await call(
+        server_for(analysis), "relationships_of", model=str(analysis / "a.archimate"), id="X",
+        types=["CompositionRelationship", "ServingRelationship"],
+    )
+    items = result.structured_content["items"]
+    assert [(i["derived"], i.get("id"), i["type"]) for i in items] == [
+        (False, "XC", "CompositionRelationship"), (False, "XW", "ServingRelationship"),
+        (True, None, "CompositionRelationship"), (True, None, "ServingRelationship"),
+    ]
+    served = items[3]
+    assert served["source"]["id"] == "X" and served["target"] == {
+        "id": "Z", "kind": "element", "name": "Z", "type": "ApplicationService"}
+    assert served["chain"] == ["XC", "CZ"]
+    assert served["specialization"] is None
+
+
+@pytest.mark.anyio
+async def test_relationships_between_and_derive_from_relationship_through_mcp(analysis):
+    server = server_for(analysis)
+    model = str(analysis / "a.archimate")
+    between = (await call(server, "relationships_between", model=model, id_a="D", id_b="X")).structured_content
+    assert [(i["source"]["id"], i["target"]["id"], i["chain"]) for i in between["items"]] == [("X", "D", ["XC", "CD"])]
+    derived = (await call(server, "derive_from_relationship", model=model, id="CD")).structured_content
+    assert [i["chain"] for i in derived["items"]] == [["XC", "CD"]]
+
+
+@pytest.mark.anyio
+async def test_probable_duplicates_through_mcp(analysis):
+    result = await call(server_for(analysis), "probable_duplicates", model=str(analysis / "a.archimate"))
+    (group,) = result.structured_content["items"]
+    assert group["type"] == "ApplicationService" and group["normalized_name"] == "eu sign"
+    assert [e["id"] for e in group["elements"]] == ["S1", "S2"]
+
+
+# Scenario: maximum chain length above the server limit
+@pytest.mark.anyio
+async def test_maximum_chain_length_above_the_server_limit(analysis):
+    result = await call(
+        server_for(analysis, max_chain_length=4), "relationships_between", model=str(analysis / "a.archimate"),
+        id_a="N1", id_b="N2", max_chain_length=5,
+    )
+    assert result.is_error
+    assert "max_chain_length" in text(result)
+
+
+# Scenario: default maximum chain length
+@pytest.mark.anyio
+async def test_default_maximum_chain_length(analysis):
+    server = server_for(analysis, max_chain_length=3)
+    model = str(analysis / "a.archimate")
+    to_n4 = (await call(server, "relationships_between", model=model, id_a="N1", id_b="N4")).structured_content
+    to_n5 = (await call(server, "relationships_between", model=model, id_a="N1", id_b="N5")).structured_content
+    assert [i["chain"] for i in to_n4["items"]] == [["N12", "N23", "N34"]]
+    assert to_n5["items"] == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("tool", "arguments", "reason"),
+    [
+        ("relationships_of", {"id": "X", "types": ["Serving"]}, "unknown ArchiMate 3.2 type"),
+        ("relationships_of", {"id": "XC"}, "no element"),
+        ("relationships_between", {"id_a": "X", "id_b": "nope"}, "nope"),
+        ("derive_from_relationship", {"id": "nope"}, "nope"),
+        ("relationships_of", {"id": "X", "max_chain_length": 0}, "max_chain_length"),
+    ],
+)
+async def test_analysis_rejections(analysis, tool, arguments, reason):
+    result = await call(server_for(analysis), tool, model=str(analysis / "a.archimate"), **arguments)
+    assert result.is_error
+    assert reason in text(result)
+
+
+# Root spec scenario: model files stay unchanged
+@pytest.mark.anyio
+async def test_model_files_stay_unchanged(analysis):
+    path = analysis / "a.archimate"
+    before = (path.read_bytes(), path.stat().st_mtime_ns)
+    model = str(path)
+    calls = {
+        "get_element": {"id": "X"}, "get_relationship": {"id": "XC"}, "get_view": {"id": "nope"},
+        "find_elements": {}, "find_relationships": {}, "find_views": {}, "list_specializations": {},
+        "view_contents": {"id": "nope"}, "views_containing": {"id": "X"}, "probable_duplicates": {},
+        "relationships_between": {"id_a": "X", "id_b": "D"}, "relationships_of": {"id": "X"},
+        "derive_from_relationship": {"id": "XC"},
+    }
+    assert set(calls) == TOOLS
+    async with Client(server_for(analysis)) as client:
+        for tool, arguments in calls.items():
+            await client.call_tool(tool, {"model": model, **arguments})
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
