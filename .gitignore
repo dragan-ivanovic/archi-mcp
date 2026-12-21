@@ -1,6 +1,7 @@
 # Real ArchiMate models may hold confidential content: never commit them.
 # Tests use small synthetic fixtures under tests/ instead.
 /samples/*.archimate
+/samples/*.archimate.bak
 
 # Python
 __pycache__/
