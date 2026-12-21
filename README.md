@@ -1,7 +1,7 @@
 # ArchiMate Model MCP
 
 [![CI](https://github.com/dragan-ivanovic/archi-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dragan-ivanovic/archi-mcp/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.4.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.5.0-blue)](CHANGELOG.md)
 
 A read-only [MCP](https://modelcontextprotocol.io) server that lets an agent analyze ArchiMate 3.2 models made with
 [Archi](https://www.archimatetool.com) (`.archimate` files). Besides finding and reading elements, relationships, and
