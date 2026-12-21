@@ -12,6 +12,7 @@ Must:
     whose names are equal after normalization. Normalization applies Unicode NFKC, removes invisible format characters,
     casefolds, removes every trailing `(copy)` or `(copy N)`, removes accents, and treats each run of non-alphanumeric
     characters as one space. Duplicates are reported only on request, and ordinary queries do not warn about them.
+  An element whose normalized name is empty is never reported as a duplicate.
   Each group gives its type, its normalized name, and summaries of its elements.
   Groups of probable duplicates are ordered by their normalized name, then by type.
 
@@ -48,3 +49,8 @@ Scenario: copy of a copy
   Given two application interfaces are named "LSEG SFTP" and "LSEG SFTP (copy) (copy)"
   When a client asks for the probable duplicates
   Then the two are returned as one group
+
+Scenario: unnamed elements are not duplicates
+  Given two junctions have no name
+  When a client asks for the probable duplicates
+  Then they are not returned
