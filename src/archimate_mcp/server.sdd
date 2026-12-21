@@ -1,0 +1,100 @@
+Spec: Server
+
+Purpose:
+  Offer the model operations to an agent as MCP tools over stdio, configured from the command line.
+
+Owns:
+  ./server.py
+  /tests/test_server.py
+
+Must:
+  The allowed directories are given by the repeatable command-line argument `--allowed-dir`.
+  The server has a limit on the maximum chain length a request may give, set by the command-line argument
+    `--max-chain-length`, `5` when not given. A request whose maximum chain length is less than `1` or greater than the
+    limit is rejected.
+  The server exits with a non-zero status when no allowed directory is given, when one cannot be resolved to an
+    existing directory, or when `--max-chain-length` is not a positive integer.
+  Every request names the model it queries. No model selection is kept between requests.
+  Every tool is marked as read-only.
+  A rejected request is answered with a tool error that states the reason.
+  Only MCP messages are written to stdout. Warnings and logs go to stderr.
+
+Depends on:
+  The official MCP Python SDK, `mcp`, major version 2
+  ./queries.py
+  ./model_store.py
+  ./path_policy.py
+
+Exposes:
+  `get_element`: the full record of one element
+  `get_relationship`: the full record of one modeled relationship
+  `get_view`: the full record of one view
+  `find_elements`: summaries of the elements that match filters
+  `find_relationships`: summaries of the modeled relationships that match filters
+  `find_views`: summaries of the views that match filters
+  `list_specializations`: the specializations defined in the model
+  `probable_duplicates`: the groups of probable duplicate elements
+  `view_contents`: summaries of the elements and relationships in a view
+  `views_containing`: summaries of the views in which an element or relationship appears
+  `relationships_between`: the modeled and the derived relationships between two elements
+  `derive_from_relationship`: the relationships derived from a modeled relationship
+
+Accepts:
+  `get_element`: the model and the id of an element
+  `get_relationship`: the model and the id of a modeled relationship
+  `get_view`: the model and the id of a view
+  `find_elements`: the model; optional name, type, specialization, container, location, placeholder, and property
+    filters; an optional limit and offset
+  `find_relationships`: the model; optional name, type, specialization, container, location, property, source, target,
+    and connected-to filters; an optional limit and offset
+  `find_views`: the model; optional name, container, and location filters; an optional limit and offset
+  `list_specializations`: the model; an optional type filter; an optional limit and offset
+  `probable_duplicates`: the model; an optional limit and offset
+  `view_contents`: the model and the id of a view; an optional limit and offset
+  `views_containing`: the model and the id of an element or relationship; an optional limit and offset
+  `relationships_between`: the model, the ids of two elements, and a maximum chain length; an optional limit and offset
+  `derive_from_relationship`: the model, the id of a modeled relationship, and a maximum chain length; an optional
+    limit and offset
+
+Tasks:
+  [ ] #1 Offer `probable_duplicates`, `relationships_between`, and `derive_from_relationship` once their analysis
+    exists.
+
+Scenario: invalid server limit
+  When the server is started with `--max-chain-length 0`
+  Then the server exits with a non-zero status
+
+Scenario: request without a model
+  Given an earlier request from the same client named a model
+  When the client sends a query that names no model
+  Then the request is rejected
+
+Scenario: several allowed directories
+  Given the server is started with `--allowed-dir /a --allowed-dir /b`
+  When requests name a model in `/a` and a model in `/b`
+  Then both models are served
+
+Scenario: no allowed directory
+  Given the server is started without `--allowed-dir`
+  Then the server exits with a non-zero status
+
+Scenario: relative allowed directory
+  Given the working directory is `/work` and `/work/models` exists
+  When the server is started with `--allowed-dir models`
+  Then `/work/models` is the allowed directory
+  And `/work/models` is logged to stderr
+
+Scenario: allowed directory that cannot be resolved
+  Given `/work/missing` does not exist
+  When the server is started with `--allowed-dir /work/missing`
+  Then the server exits with a non-zero status
+
+Scenario: stdout carries only MCP messages
+  Given a model lists two profiles on one element
+  When a client asks for the element over stdio
+  Then the warning appears on stderr
+  And stdout holds only MCP messages
+
+Scenario: tools are read-only
+  When a client lists the tools
+  Then every tool is marked as read-only

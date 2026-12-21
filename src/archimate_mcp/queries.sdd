@@ -1,0 +1,159 @@
+Spec: Queries
+
+Purpose:
+  Answer read requests against one model: full records, summaries, filters, paging, specializations, and the contents
+    of views.
+
+Owns:
+  ./queries.py
+  /tests/test_queries.py
+
+Must:
+  Operations that return several elements, relationships, or views return a summary of each: its id, name, type, and
+    specialization, and for a relationship also the ids of its source and target. A view's summary is its id and name.
+  Operations that get one element, relationship, or view by id return its full record, with everything the model
+    represents for it. A request naming an id that the model does not have is rejected.
+  The full record of a relationship also gives the name and type of its source and of its target.
+  Records and summaries use snake_case field names.
+  Operations that find elements, relationships, or views take optional filters, and return an item only when it matches
+    every filter given. A name filter matches when the item's name, casefolded, contains the filter text, casefolded. A
+    type filter gives one or more types and matches any of them. A specialization filter matches the specialization name
+    exactly, on any type unless a type filter is also given. A container filter matches the container exactly. A
+    location filter matches when the item's location starts with the given sub-folder names. A placeholder filter
+    matches elements that are, or are not, placeholders. A source or target filter matches relationships whose source or
+    target has the given id, and a connected-to filter matches relationships whose source or target has it.
+  Operations that select elements or relationships can filter them by property key, or by key and value. A filter
+    matches when the key is present and, if a value is given, one of its values equals it. Keys and values are compared
+    exactly, with case.
+  A type filter naming a type that is not an ArchiMate 3.2 element or relationship type is rejected, and the rejection
+    lists the valid types.
+  Every operation that returns several items returns at most a limit of them, starting at an offset, and reports how
+    many match in total. The limit is `100` when not given. A request whose limit is less than `1` or greater than
+    `1000`, or whose offset is less than `0`, is rejected. Items are returned in a stable order: by name, then by id.
+  A client can get the specializations defined in a model: each with its name, the type it belongs to, and the number of
+    elements or relationships that have it, which may be `0`. Specializations are ordered by name, then by type.
+  A client can get the elements and relationships in a view, as one list, and the views in which an element or
+    relationship appears.
+
+Depends on:
+  ./model.py
+
+Forbids:
+  The MCP SDK, `mcp`
+
+Scenario: unused specialization
+  Given a model defines the specialization "Hosting" for serving relationships
+  And no relationship has it
+  When a client lists the specializations
+  Then "Hosting" is returned for the serving relationship type with the count 0
+
+Scenario: same specialization name on two types
+  Given a model defines the specialization "Core" for application services and for application components
+  When a client lists the specializations
+  Then "Core" is returned twice, once for each type
+
+Scenario: filter by property key and value
+  Given two elements have the property `VC`, with the values `Lending` and `ITBase`
+  When a client filters elements by `VC` = `Lending`
+  Then only the element with the value `Lending` is returned
+
+Scenario: filter by property key only
+  Given one element has the property `to-be-native` and another has no such property
+  When a client filters elements by the key `to-be-native`
+  Then only the first element is returned
+
+Scenario: property values are compared with case
+  Given an element has the property `VC` = `Lending`
+  When a client filters elements by `VC` = `lending`
+  Then the element is not returned
+
+Scenario: search results are summaries
+  Given an application service has properties and documentation
+  When a client asks for the application services
+  Then the service is returned with its id, name, type, and specialization
+  And its properties and documentation are not returned
+
+Scenario: unknown id
+  Given a model has no element with the id `id-missing`
+  When a client asks for the element with the id `id-missing`
+  Then the request is rejected
+
+Scenario: name filter matches part of a name
+  Given an element is named "EU Sign Gateway"
+  When a client finds elements by the name "sign"
+  Then the element is returned
+
+Scenario: type filter with several types
+  Given an application service, an application component, and a data object
+  When a client finds elements of the types application service and application component
+  Then the application service and the application component are returned
+  And the data object is not returned
+
+Scenario: specialization filter on any type
+  Given an application service and an application component both have the specialization "Core"
+  When a client finds elements with the specialization "Core"
+  Then both are returned
+  And when the type application service is also given, only the application service is returned
+
+Scenario: container filter
+  Given one element is in the folder "Application" and another in the folder "Business"
+  When a client finds elements in the container "Application"
+  Then only the first is returned
+
+Scenario: location filter matches a sub-folder and below
+  Given elements in the folder "Application" at the locations "B&T", "B&T" then "Imported", and "Other"
+  When a client finds elements at the location "B&T"
+  Then the elements at "B&T" and at "B&T" then "Imported" are returned
+  And the element at "Other" is not returned
+
+Scenario: placeholder filter
+  Given elements named "*Backend Service" and "Backend Service"
+  When a client finds elements that are placeholders
+  Then only "*Backend Service" is returned
+
+Scenario: filters combine
+  Given an application service and an application component both have the property `VC` = `Lending`
+  When a client finds application services with the property `VC` = `Lending`
+  Then only the application service is returned
+
+Scenario: relationships by source and by connected element
+  Given a serving from A to B and a flow from C to A
+  When a client finds relationships with the source A
+  Then only the serving is returned
+  And finding relationships connected to A returns both
+
+Scenario: views by name
+  Given views named "Signing landscape" and "Network overview"
+  When a client finds views by the name "landscape"
+  Then only "Signing landscape" is returned
+
+Scenario: default limit
+  Given a model has 150 application services
+  When a client finds application services without a limit
+  Then 100 are returned
+  And the total is reported as 150
+
+Scenario: next page
+  Given a model has 150 application services
+  When a client finds application services with the offset 100
+  Then the remaining 50 are returned
+  And none of them was in the first 100
+
+Scenario: limit above the maximum
+  When a client finds elements with the limit 1001
+  Then the request is rejected
+
+Scenario: element in several views
+  Given an element appears in two views
+  When a client asks in which views the element appears
+  Then both views are returned
+
+Scenario: unknown type name
+  When a client finds elements of the type "Application Service"
+  Then the request is rejected
+  And the rejection lists the valid types
+
+Scenario: view contents as one list
+  Given a view shows the elements "Billing" and "Archive" and a flow named "Batch" between them
+  When a client asks for the contents of the view
+  Then one list is returned: "Archive", "Batch", "Billing"

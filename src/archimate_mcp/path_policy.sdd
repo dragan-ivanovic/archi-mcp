@@ -12,10 +12,9 @@ Must:
   A request can reach a file only when its path, with symlinks and `..` segments resolved, lies inside one of the
     configured allowed directories. The comparison is by whole path components, so the allowed directory `/models`
     does not allow `/models-private`.
-  The allowed directories are given by a repeatable command-line argument, `--allowed-dir`. A relative path is resolved
-    against the working directory at startup, and each allowed directory is logged to stderr in its resolved absolute
-    form. The server exits with a non-zero status when none is given or when one cannot be resolved to an existing
-    directory.
+  An allowed directory given as a relative path is resolved against the working directory at startup, and each allowed
+    directory is logged to stderr in its resolved absolute form. Giving no allowed directory, or one that cannot be
+    resolved to an existing directory, is a configuration error.
   Only a file with the extension `.archimate` is accepted as a model. A request naming another extension is rejected
     before the file is read.
 
@@ -29,26 +28,6 @@ Scenario: path outside the allowed directories
   When the request is processed
   Then the request is rejected
   And no file outside the allowed directories is read
-
-Scenario: several allowed directories
-  Given the server is started with `--allowed-dir /a --allowed-dir /b`
-  When requests name a model in `/a` and a model in `/b`
-  Then both models are served
-
-Scenario: no allowed directory
-  Given the server is started without `--allowed-dir`
-  Then the server exits with a non-zero status
-
-Scenario: relative allowed directory
-  Given the working directory is `/work` and `/work/models` exists
-  When the server is started with `--allowed-dir models`
-  Then `/work/models` is the allowed directory
-  And `/work/models` is logged to stderr
-
-Scenario: allowed directory that cannot be resolved
-  Given `/work/missing` does not exist
-  When the server is started with `--allowed-dir /work/missing`
-  Then the server exits with a non-zero status
 
 Scenario: file with another extension
   Given a file named "notes.txt" is inside an allowed directory
