@@ -16,7 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from archimate_mcp import derivation, duplicates, queries
+from archimate_mcp import derivation, duplicates, queries, sql_database
 from archimate_mcp.archi_reader import ReaderError
 from archimate_mcp.model import Model
 from archimate_mcp.model_store import ModelStore, ModelUnavailable
@@ -31,7 +31,8 @@ Read-only access to ArchiMate models made with Archi (.archimate files). Every t
 of the model file. Find tools return summaries; use the get tools for full records. Types use Archi's names, such as
 ApplicationService or ServingRelationship. Results are paged: check `total` against the items returned.
 Derived relationships follow the ArchiMate 3.2 derivation rules; each lists the modeled relationships of its
-chain, so it can be explained or checked."""
+chain, so it can be explained or checked. For counts, groupings, and gaps, read describe_sql_schema and then use
+query_sql, which runs one read-only SQLite query over the modeled elements, relationships, and views."""
 
 ModelPath = Annotated[str, Field(description="Absolute path of the .archimate model file to query.")]
 Id = Annotated[str, Field(description="Id of the item, as given in the model file.")]
@@ -53,12 +54,18 @@ Offset = Annotated[int, Field(description="Number of items to skip, for the next
 ChainLength = Annotated[
     int | None, Field(description="Most relationships in one derivation chain; the server limit when not given.")
 ]
+SqlStatement = Annotated[
+    str, Field(description="One SQL statement that only reads, such as SELECT or WITH ... SELECT, in SQLite's dialect.")
+]
 Direction = Annotated[
     Literal["outgoing", "incoming"],
     Field(description="outgoing: relationships from the element; incoming: relationships to it."),
 ]
 
-REJECTIONS = (PathRejected, ModelUnavailable, ReaderError, queries.QueryError, derivation.DerivationError)
+REJECTIONS = (
+    PathRejected, ModelUnavailable, ReaderError, queries.QueryError, derivation.DerivationError,
+    sql_database.SqlError,
+)
 
 
 def build_server(store: ModelStore, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH) -> MCPServer:
@@ -234,6 +241,21 @@ def build_server(store: ModelStore, max_chain_length: int = DEFAULT_MAX_CHAIN_LE
             ),
             model,
         )
+
+    sql_databases = sql_database.SqlDatabases()
+
+    @server.tool(annotations=READ_ONLY)
+    def describe_sql_schema(model: ModelPath) -> dict[str, Any]:
+        """The tables and columns of the SQL database that query_sql runs against, what each holds, and how the
+        tables join. Read it before writing SQL."""
+        return answer(lambda m: sql_database.describe_schema(), model)
+
+    @server.tool(annotations=READ_ONLY)
+    def query_sql(model: ModelPath, sql: SqlStatement, limit: Limit = None, offset: Offset = 0) -> dict[str, Any]:
+        """Run one read-only SQL query over the model's elements, relationships, views, specializations, and
+        properties, and return the column names and one page of rows. Use it for counts, groupings, and gaps that the
+        other tools cannot answer. Derived relationships are not in the database."""
+        return answer(lambda m: sql_databases.get(model, m).query(sql, limit=limit, offset=offset), model)
 
     return server
 

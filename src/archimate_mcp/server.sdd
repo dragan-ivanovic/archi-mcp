@@ -64,13 +64,13 @@ Accepts:
     `incoming`; an optional type filter; an optional maximum chain length; an optional limit and offset
   `derive_from_relationship`: the model and the id of a modeled relationship; an optional maximum chain length; an
     optional limit and offset
-  `describe_sql_schema`: nothing
+  `describe_sql_schema`: the model
   `query_sql`: the model and one SQL statement; an optional limit and offset
 
 Tasks:
   [x] #1 Offer `probable_duplicates`, `relationships_between`, `relationships_of`, and `derive_from_relationship` once
     their analysis exists.
-  [ ] #2 Offer `describe_sql_schema` and `query_sql` once the SQL database exists.
+  [x] #2 Offer `describe_sql_schema` and `query_sql` once the SQL database exists.
   [ ] #3 Add the command-line argument `--sql-timeout`, the number of seconds after which a SQL query is stopped,
     `5` when not given, and use it in place of the fixed limit in ./sql_database.sdd.
 

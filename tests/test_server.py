@@ -15,7 +15,7 @@ from archimate_mcp.server import build_server
 TOOLS = {
     "get_element", "get_relationship", "get_view", "find_elements", "find_relationships", "find_views",
     "list_specializations", "view_contents", "views_containing", "probable_duplicates", "relationships_between",
-    "relationships_of", "derive_from_relationship",
+    "relationships_of", "derive_from_relationship", "describe_sql_schema", "query_sql",
 }
 
 MODEL = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -318,10 +318,54 @@ async def test_model_files_stay_unchanged(analysis):
         "find_elements": {}, "find_relationships": {}, "find_views": {}, "list_specializations": {},
         "view_contents": {"id": "nope"}, "views_containing": {"id": "X"}, "probable_duplicates": {},
         "relationships_between": {"id_a": "X", "id_b": "D"}, "relationships_of": {"id": "X"},
-        "derive_from_relationship": {"id": "XC"},
+        "derive_from_relationship": {"id": "XC"}, "describe_sql_schema": {},
+        "query_sql": {"sql": "SELECT count(*) FROM elements"},
     }
     assert set(calls) == TOOLS
     async with Client(server_for(analysis)) as client:
         for tool, arguments in calls.items():
             await client.call_tool(tool, {"model": model, **arguments})
     assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+
+
+# --- SQL tools
+
+
+@pytest.mark.anyio
+async def test_query_sql_through_mcp(analysis):
+    result = await call(
+        server_for(analysis), "query_sql", model=str(analysis / "a.archimate"),
+        sql="SELECT type, count(*) AS n FROM elements GROUP BY type ORDER BY type", limit=2,
+    )
+    assert not result.is_error
+    page = result.structured_content
+    assert page["columns"] == ["type", "n"]
+    assert page["items"] == [["ApplicationComponent", 3], ["ApplicationService", 4]]
+    assert (page["total"], page["limit"], page["offset"]) == (3, 2, 0)
+
+
+@pytest.mark.anyio
+async def test_describe_sql_schema_through_mcp(analysis):
+    result = await call(server_for(analysis), "describe_sql_schema", model=str(analysis / "a.archimate"))
+    tables = {t["name"] for t in result.structured_content["tables"]}
+    assert tables == {"elements", "relationships", "views", "view_members", "specializations", "properties", "concepts"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("sql", "reason"),
+    [("DELETE FROM elements", "not authorized"), ("SELECT nme FROM elements", "nme"),
+     ("SELECT 1; SELECT 2", "one statement")],
+)
+async def test_query_sql_rejections(analysis, sql, reason):
+    result = await call(server_for(analysis), "query_sql", model=str(analysis / "a.archimate"), sql=sql)
+    assert result.is_error
+    assert reason in text(result)
+
+
+@pytest.mark.anyio
+async def test_query_sql_rejects_a_model_outside_the_allowed_directories(analysis, tmp_path):
+    other = tmp_path / "other.archimate"
+    other.write_bytes(ANALYSIS)
+    result = await call(server_for(analysis), "query_sql", model=str(other), sql="SELECT 1")
+    assert result.is_error

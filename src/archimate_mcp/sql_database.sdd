@@ -46,6 +46,7 @@ Must not:
 
 Depends on:
   ./model.py
+  ./queries.py
   Python's standard `sqlite3` module
 
 Forbids:

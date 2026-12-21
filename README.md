@@ -86,11 +86,17 @@ only when the file changes, so edits in Archi are picked up on the next request 
 | `relationships_between` | Modeled and derived relationships between two elements, in either direction. |
 | `relationships_of` | Modeled and derived relationships from an element, or to it, optionally of given types. |
 | `derive_from_relationship` | The relationships derived from chains that include a given modeled relationship. |
+| `describe_sql_schema` | The tables and columns of the model's SQL database, and how they join. |
+| `query_sql` | The result of one read-only SQLite query over the model, for counts, groupings, and gaps. |
 
 Types use Archi's names, such as `ApplicationService` or `ServingRelationship`.
 
 **Paging.** Every tool that returns a list is paged: `limit` (1 to 1000, default 100) and `offset`. A result has the
 form `{items, total, limit, offset}`.
+
+**SQL.** `query_sql` runs one statement against an in-memory SQLite database built from the model: elements,
+relationships, views and their members, specializations, and properties. Derived relationships are not in it. Only
+statements that read are allowed, a query is stopped after 5 seconds, and nothing is written to disk.
 
 **Derived relationships** have no id. Each one lists the ids of the modeled relationships in its chain, so it can be
 explained or checked. For example, the structural and serving types given to `relationships_of` return everything an
