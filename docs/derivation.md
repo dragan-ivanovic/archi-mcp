@@ -50,8 +50,7 @@ Note the difference at the target end: a flow moves up to the whole that contain
 down to the parts of its target. This follows the ArchiMate specification. A derived triggering keeps a specialization
 only when every triggering in its chain has the same one.
 
-The transitivity of triggering is rule DR 8 in ArchiMate 3.1, Appendix B. The project has not yet checked its number
-and wording against the 3.2 text.
+The transitivity of triggering is derivation rule DR 8 in the ArchiMate 3.2 specification.
 
 ## What you get back
 
