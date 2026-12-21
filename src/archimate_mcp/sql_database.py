@@ -15,10 +15,12 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from archimate_mcp import queries
+from archimate_mcp import derivation, queries
 from archimate_mcp.model import Element, Model, Relationship
 
 TIME_LIMIT = 5  # seconds; server.sdd task #3 makes it a command-line option
+DEFAULT_MAX_CHAIN_LENGTH = 5
+DERIVED = "derived_relationships"
 _PROGRESS_STEPS = 10_000  # SQLite virtual-machine steps between time checks
 
 _ALLOWED_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
@@ -108,6 +110,20 @@ TABLES = (
         _c("value", "TEXT", "Property value."),
         _c("position", "INTEGER", "Order of the value among the values of the same key on the same owner, from 0."),
     )),
+    Table(DERIVED, "One row per chain of modeled relationships from which the ArchiMate derivation rules derive a "
+                   "relationship, so the same type, source, and target can appear once per chain: use SELECT DISTINCT "
+                   "type, source_id, target_id for the relationships themselves. Computed on first read.", (
+        _c("type", "TEXT", "Type of the derived relationship, such as ServingRelationship."),
+        _c("source_id", "TEXT", "Id of the source element."),
+        _c("target_id", "TEXT", "Id of the target element."),
+        _c("chain", "TEXT", "JSON array of the ids of the modeled relationships in the chain, in order; expand it with "
+                            "json_each and join relationships to explain the derivation."),
+        _c("chain_length", "INTEGER", "Number of modeled relationships in the chain."),
+        _c("specialization", "TEXT", "Specialization name kept from the chain, or NULL; always NULL for structural "
+                                     "types."),
+        _c("access_type", "TEXT", "For derived access relationships, as in relationships; else NULL."),
+        _c("influence_strength", "TEXT", "For derived influence relationships, as in relationships; else NULL."),
+    )),
 )
 
 CONCEPTS = Table("concepts", "SQL view: one row per element and per relationship, to join relationship ends of either "
@@ -120,7 +136,7 @@ CONCEPTS = Table("concepts", "SQL view: one row per element and per relationship
 
 _INDEXES = (
     ("elements", "type"), ("relationships", "source_id"), ("relationships", "target_id"),
-    ("view_members", "member_id"), ("properties", "owner_id"),
+    ("view_members", "member_id"), ("properties", "owner_id"), (DERIVED, "source_id"), (DERIVED, "target_id"),
 )
 
 JOINS = (
@@ -130,6 +146,8 @@ JOINS = (
     "properties.owner_id = elements.id or relationships.id, by owner_kind",
     "elements.specialization = specializations.name AND elements.type = specializations.concept_type "
     "(the same for relationships)",
+    "derived_relationships.source_id and target_id = elements.id (derived relationships always connect elements); "
+    "json_each(derived_relationships.chain).value = relationships.id",
 )
 
 
@@ -147,7 +165,10 @@ def describe_schema() -> dict[str, Any]:
             "pragma_table_info.",
             "No foreign keys are declared, because a relationship's end can be an element or a relationship.",
             "Empty text is the empty string; NULL means that a column does not apply or the model does not say.",
-            f"A query is stopped after {TIME_LIMIT} seconds.",
+            f"A query is stopped after {TIME_LIMIT} seconds. The first query that reads derived_relationships also "
+            "computes it, within the same limit.",
+            "derived_relationships uses the server's maximum chain length. Modeled relationships are only in "
+            "relationships, derived ones only in derived_relationships.",
         ],
     }
 
@@ -211,12 +232,12 @@ def _fill(db: sqlite3.Connection, model: Model) -> None:
     ])
 
 
-def _authorize(action: int, arg1: str | None, *_: Any) -> int:
-    if action in _ALLOWED_ACTIONS:
-        return sqlite3.SQLITE_OK
-    if action == sqlite3.SQLITE_PRAGMA and arg1 is not None and arg1.lower() in _SCHEMA_PRAGMAS:
-        return sqlite3.SQLITE_OK
-    return sqlite3.SQLITE_DENY
+def _derived_rows(found: tuple[derivation.Derived, ...]) -> list[tuple[Any, ...]]:
+    return [
+        (x.type, x.source, x.target, json.dumps(list(x.chain)), len(x.chain),
+         x.specialization.name if x.specialization else None, x.access_type, x.influence_strength)
+        for x in found
+    ]
 
 
 # --- querying
@@ -225,14 +246,57 @@ def _authorize(action: int, arg1: str | None, *_: Any) -> int:
 class SqlDatabase:
     """The SQL database of one parsed model."""
 
-    def __init__(self, model: Model) -> None:
+    def __init__(self, model: Model, *, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH) -> None:
+        self._model = model
+        self._max_chain_length = max_chain_length
+        self._derived = "empty"  # then "filled", or "stopped" when deriving took too long
+        self._stopped_reason = ""
+        self._reads_derived = False
         self._db = sqlite3.connect(":memory:", check_same_thread=False)
         self._db.executescript(_ddl())
         with self._db:
             _fill(self._db, model)
-        self._db.execute("PRAGMA query_only = ON")
-        self._db.set_authorizer(_authorize)
+        self._lock_down()
         self._lock = threading.Lock()
+
+    def _lock_down(self) -> None:
+        self._db.execute("PRAGMA query_only = ON")
+        self._db.set_authorizer(self._authorize)
+
+    def _authorize(self, action: int, arg1: str | None, *_: Any) -> int:
+        if action == sqlite3.SQLITE_READ and arg1 == DERIVED and self._derived != "filled":
+            self._reads_derived = True  # denied for now; query() fills the table and runs the statement again
+            return sqlite3.SQLITE_DENY
+        if action in _ALLOWED_ACTIONS:
+            return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_PRAGMA and arg1 is not None and arg1.lower() in _SCHEMA_PRAGMAS:
+            return sqlite3.SQLITE_OK
+        return sqlite3.SQLITE_DENY
+
+    def _fill_derived(self, deadline: float, time_limit: float) -> None:
+        if self._derived == "stopped":
+            raise SqlError(self._stopped_reason)
+        try:
+            found = derivation.derive_all(
+                self._model, max_length=self._max_chain_length, stop=lambda: time.monotonic() >= deadline
+            )
+        except derivation.DerivationStopped:
+            self._derived = "stopped"
+            self._stopped_reason = (
+                f"deriving every relationship in the model took longer than {time_limit:g} seconds, so "
+                f"{DERIVED} cannot be read for this version of the model; use relationships_of or "
+                "relationships_between, which derive for one element at a time"
+            )
+            raise SqlError(self._stopped_reason) from None
+        else:
+            self._db.set_authorizer(None)
+            self._db.execute("PRAGMA query_only = OFF")
+            try:
+                with self._db:
+                    self._db.executemany(f"INSERT INTO {DERIVED} VALUES (?, ?, ?, ?, ?, ?, ?, ?)", _derived_rows(found))
+            finally:
+                self._lock_down()
+            self._derived = "filled"
 
     def query(
         self, statement: str, *, limit: int | None = None, offset: int = 0, time_limit: float = TIME_LIMIT
@@ -247,7 +311,7 @@ class SqlDatabase:
         with self._lock:
             self._db.set_progress_handler(lambda: time.monotonic() > deadline, _PROGRESS_STEPS)
             try:
-                cursor = self._db.execute(statement)
+                cursor = self._execute(statement, deadline, time_limit)
                 columns = [d[0] for d in cursor.description or ()]
                 page, total = [], 0
                 for row in cursor:
@@ -265,6 +329,18 @@ class SqlDatabase:
         return {"columns": columns, "items": page, "total": total, "limit": paging["limit"], "offset": first}
 
 
+    def _execute(self, statement: str, deadline: float, time_limit: float) -> sqlite3.Cursor:
+        """Run the statement, filling derived_relationships first when the statement reads it."""
+        self._reads_derived = False
+        try:
+            return self._db.execute(statement)
+        except sqlite3.DatabaseError:
+            if not self._reads_derived:
+                raise
+        self._fill_derived(deadline, time_limit)
+        return self._db.execute(statement)
+
+
 def _json_ready(value: Any) -> Any:
     return value.hex() if isinstance(value, bytes) else value
 
@@ -272,7 +348,8 @@ def _json_ready(value: Any) -> Any:
 class SqlDatabases:
     """The SQL database of each model, built on first use and rebuilt when the model is parsed again."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH) -> None:
+        self._max_chain_length = max_chain_length
         self._built: dict[str, tuple[Model, SqlDatabase]] = {}
         self._lock = threading.Lock()
 
@@ -280,6 +357,6 @@ class SqlDatabases:
         with self._lock:
             known = self._built.get(key)
             if known is None or known[0] is not model:
-                known = (model, SqlDatabase(model))
+                known = (model, SqlDatabase(model, max_chain_length=self._max_chain_length))
                 self._built[key] = known
             return known[1]

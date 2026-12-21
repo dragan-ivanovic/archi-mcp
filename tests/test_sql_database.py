@@ -1,6 +1,7 @@
 """Checks for src/archimate_mcp/sql_database.sdd."""
 
 import io
+import json
 import time
 
 import pytest
@@ -131,12 +132,112 @@ def test_folders():
         ["Core/Ops"], ["Lending"]]
 
 
-# Scenario: derived relationships are not in the database
-def test_derived_relationships_are_not_in_the_database():
-    m = build([element(n) for n in "ABC"],
+def chain_model(*rels):
+    """Relationships as (id, type without suffix, source, target); every end is an application component."""
+    names = sorted({n for _, _, s, t in rels for n in (s, t)})
+    return build([element(n) for n in names],
+                 [Relationship(id=i, type=f"{ty}Relationship", source=s, target=t) for i, ty, s, t in rels])
+
+
+# Scenario: derived relationships are separate from modeled ones
+def test_derived_relationships_are_separate_from_modeled_ones():
+    m = chain_model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C"))
+    db = sql.SqlDatabase(m)
+    assert db.query("SELECT count(*) FROM relationships")["items"] == [[2]]
+    assert db.query("SELECT count(*) FROM derived_relationships")["items"] == [[1]]
+    assert db.query("SELECT count(*) FROM concepts")["items"] == [[5]]
+
+
+# Scenario: derived relationship in SQL
+def test_derived_relationship_in_sql():
+    m = chain_model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C"))
+    assert rows(m, "SELECT type, source_id, target_id, chain, chain_length, specialization, access_type, "
+                   "influence_strength FROM derived_relationships") == [
+        ["CompositionRelationship", "A", "C", '["AB", "BC"]', 2, None, None, None]]
+
+
+def test_derived_access_relationship_keeps_its_access_type():
+    m = build([element("A"), element("B"), element("D", "DataObject")],
               [Relationship(id="AB", type="CompositionRelationship", source="A", target="B"),
-               Relationship(id="BC", type="CompositionRelationship", source="B", target="C")])
-    assert rows(m, "SELECT count(*) FROM relationships") == [[2]]
+               Relationship(id="BD", type="AccessRelationship", source="B", target="D", access_type="read")])
+    assert rows(m, "SELECT type, source_id, target_id, access_type FROM derived_relationships") == [
+        ["AccessRelationship", "A", "D", "read"]]
+
+
+# Scenario: one row per chain
+def test_one_row_per_chain():
+    m = chain_model(("AB", "Composition", "A", "B"), ("AC", "Composition", "A", "C"),
+                    ("BD", "Composition", "B", "D"), ("CD", "Composition", "C", "D"))
+    db = sql.SqlDatabase(m)
+    where = "FROM derived_relationships WHERE source_id = 'A' AND target_id = 'D'"
+    assert db.query(f"SELECT chain {where} ORDER BY chain")["items"] == [['["AB", "BD"]'], ['["AC", "CD"]']]
+    assert db.query(f"SELECT DISTINCT type, source_id, target_id {where}")["total"] == 1
+
+
+# Scenario: same relationships as the derivation operations
+@pytest.mark.parametrize("seed", range(40))
+def test_same_relationships_as_the_derivation_operations(seed):
+    import random
+
+    from archimate_mcp import derivation
+
+    rng = random.Random(seed)
+    names = list("ABCDEFG")
+    types = [*derivation.STRUCTURAL, *sorted(derivation.DEPENDENCY), "FlowRelationship", "TriggeringRelationship"]
+    m = build([element(n) for n in names],
+              [Relationship(id=f"r{i:02}", type=rng.choice(types), source=rng.choice(names), target=rng.choice(names))
+               for i in range(rng.randint(4, 14))])
+    expected = sorted(
+        (x.type, x.source, x.target, list(x.chain))
+        for n in names for x in derivation.relationships_of(m, n, max_length=4).derived
+    )
+    found = sql.SqlDatabase(m, max_chain_length=4).query(
+        "SELECT type, source_id, target_id, chain FROM derived_relationships", limit=1000)["items"]
+    assert sorted((ty, s, t, json.loads(c)) for ty, s, t, c in found) == expected
+
+
+# Scenario: maximum chain length in SQL
+def test_maximum_chain_length_in_sql():
+    m = chain_model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C"), ("CD", "Composition", "C", "D"))
+    where = "SELECT count(*) FROM derived_relationships WHERE source_id = 'A' AND target_id = 'D'"
+    assert sql.SqlDatabase(m, max_chain_length=2).query(where)["items"] == [[0]]
+    assert sql.SqlDatabase(m, max_chain_length=3).query(where)["items"] == [[1]]
+
+
+# Scenario: derived relationships are computed only when read
+def test_derived_relationships_are_computed_only_when_read(monkeypatch):
+    from archimate_mcp import derivation
+
+    calls = []
+    real = derivation.derive_all
+    monkeypatch.setattr(derivation, "derive_all", lambda *a, **kw: calls.append(1) or real(*a, **kw))
+    db = sql.SqlDatabase(chain_model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C")))
+    db.query("SELECT count(*) FROM elements")
+    db.query("SELECT * FROM concepts")
+    assert calls == []
+    db.query("SELECT count(*) FROM derived_relationships")
+    db.query("SELECT e.name FROM elements e JOIN derived_relationships d ON d.source_id = e.id")
+    assert calls == [1]
+
+
+# Scenario: deriving takes too long
+def test_deriving_takes_too_long():
+    db = sql.SqlDatabase(chain_model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C")))
+    with pytest.raises(sql.SqlError, match="relationships_of.*relationships_between"):
+        db.query("SELECT count(*) FROM derived_relationships", time_limit=0)
+    started = time.monotonic()
+    with pytest.raises(sql.SqlError, match="relationships_of"):
+        db.query("SELECT * FROM derived_relationships")
+    assert time.monotonic() - started < 0.5
+    assert db.query("SELECT count(*) FROM elements")["items"] == [[3]]
+
+
+def test_derived_relationships_cannot_be_changed():
+    db = sql.SqlDatabase(chain_model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C")))
+    db.query("SELECT count(*) FROM derived_relationships")
+    with pytest.raises(sql.SqlError):
+        db.query("DELETE FROM derived_relationships")
+    assert db.query("SELECT count(*) FROM derived_relationships")["items"] == [[1]]
 
 
 # Scenario: database follows the model file
@@ -195,7 +296,7 @@ def test_schema_can_be_inspected():
     db = sql.SqlDatabase(build([element("a")]))
     names = [r[0] for r in db.query("SELECT name FROM pragma_table_info('elements')")["items"]]
     assert names[:3] == ["id", "type", "name"]
-    assert db.query("SELECT count(*) FROM sqlite_master WHERE type = 'table'")["items"] == [[6]]
+    assert db.query("SELECT count(*) FROM sqlite_master WHERE type = 'table'")["items"] == [[7]]
 
 
 def test_extensions_cannot_be_loaded():

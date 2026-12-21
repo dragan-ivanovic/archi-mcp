@@ -19,6 +19,8 @@ Must:
     `view_members`: view_id, member_id, member_kind
     `specializations`: name, concept_type
     `properties`: owner_id, owner_kind, key, value, position
+    `derived_relationships`: type, source_id, target_id, chain, chain_length, specialization, access_type,
+      influence_strength
   The database also has `concepts`: id, kind, type, name, with one row for every element and every relationship, so
     that a relationship's ends can be joined whatever their kind.
   Types use Archi's names. A specialization column holds the specialization's name; it identifies a specialization
@@ -31,7 +33,17 @@ Must:
     such as the name of an unnamed junction or missing documentation, is the empty string, not `NULL`.
   Ids, relationship ends, view members, property owners, and element types are indexed. No foreign keys are declared,
     because a relationship's end can be an element or a relationship; the schema description says how tables join.
-  The database holds modeled relationships only. Derived relationships are not in it.
+  `derived_relationships` holds the relationships that ./derivation.sdd derives from the whole model, with the maximum
+    chain length given when the database is built: one row per chain, so the same type, source, and target appear
+    once for each chain that derives them. Chain is a JSON array of the ids of the modeled relationships in the chain,
+    in order, and chain length is their number. Specialization, access type, and influence strength follow the rules
+    of ./derivation.sdd, and are `NULL` as in `relationships` when they do not apply. Derived relationships have no
+    id, and are not in `relationships` or `concepts`.
+  `derived_relationships` is filled the first time a query reads it, and is then kept for that version of the model.
+    Filling it and running the query count together against the query's time limit. When filling is stopped, the
+    query is rejected with a reason that points to the derivation operations, which work on one element at a time,
+    and later queries that read it are rejected for that version of the model without filling it again. Queries that
+    do not read it are not affected.
   A client can get a description of the schema: every table, every column, and what each holds, including how the
     tables join.
   A client can run one SQL statement that only reads. The result gives the column names and the rows, paged like
@@ -47,6 +59,7 @@ Must not:
 Depends on:
   ./model.py
   ./queries.py
+  ./derivation.py
   Python's standard `sqlite3` module
 
 Forbids:
@@ -96,10 +109,45 @@ Scenario: placeholder in SQL
   When a client asks for its placeholder column
   Then it is 1
 
-Scenario: derived relationships are not in the database
+Scenario: derived relationships are separate from modeled ones
   Given compositions from A to B and from B to C
-  When a client counts the rows of `relationships`
-  Then the count is 2
+  When a client counts the rows of `relationships` and of `derived_relationships`
+  Then the counts are 2 and 1
+
+Scenario: derived relationship in SQL
+  Given compositions from A to B and from B to C
+  When a client asks for the rows of `derived_relationships`
+  Then the row gives "CompositionRelationship", A, C, the chain ["AB", "BC"], and the chain length 2
+
+Scenario: one row per chain
+  Given compositions from A to B, A to C, B to D, and C to D
+  When a client asks for the rows of `derived_relationships` from A to D
+  Then two rows are returned, one for each chain
+  And selecting the distinct type, source, and target gives one row
+
+Scenario: same relationships as the derivation operations
+  Given a model with structural, dependency, flow, and triggering relationships
+  When a client asks for every row of `derived_relationships`
+  Then the rows are the relationships derived from every element, outgoing, with the same maximum chain length
+
+Scenario: maximum chain length in SQL
+  Given compositions from A to B, B to C, and C to D
+  And the database is built with the maximum chain length 2
+  When a client asks for the rows of `derived_relationships` from A to D
+  Then no row is returned
+
+Scenario: derived relationships are computed only when read
+  Given a model has been queried with SQL only on `elements`
+  Then no derived relationship has been computed
+  When a client then reads `derived_relationships` twice
+  Then the derived relationships are computed once
+
+Scenario: deriving takes too long
+  Given deriving the whole model takes longer than the query's time limit
+  When a client reads `derived_relationships`
+  Then the query is rejected with a reason that names `relationships_of` and `relationships_between`
+  And a later query that reads `derived_relationships` is rejected at once
+  And a later query on `elements` is answered
 
 Scenario: database follows the model file
   Given a model has been queried with SQL

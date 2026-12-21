@@ -327,6 +327,34 @@ def test_flows_are_not_combined():
     assert between(m, "A", "C").derived == ()
 
 
+# Scenario: every derived relationship in a model
+def test_every_derived_relationship_in_a_model():
+    m = model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C"), ("CD", "Serving", "C", "D"))
+    assert derived(d.derive_all(m, max_length=L)) == [
+        ("Composition", "A", "C", ("AB", "BC")), ("Serving", "A", "D", ("AB", "BC", "CD")),
+        ("Serving", "B", "D", ("BC", "CD"))]
+
+
+# Scenario: deriving a whole model stopped
+def test_deriving_a_whole_model_stopped():
+    m = model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C"))
+    with pytest.raises(d.DerivationStopped):
+        d.derive_all(m, max_length=L, stop=lambda: True)
+
+
+def test_deriving_a_whole_model_stops_when_asked_midway():
+    m = model(*[(f"r{i}", "Composition", f"N{i}", f"N{i + 1}") for i in range(30)])
+    calls = []
+
+    def stop():
+        calls.append(1)
+        return len(calls) > 5
+
+    with pytest.raises(d.DerivationStopped):
+        d.derive_all(m, max_length=L, stop=stop)
+    assert len(calls) == 6
+
+
 # Scenario: chain longer than the maximum
 def test_chain_longer_than_the_maximum():
     m = model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C"), ("CD", "Composition", "C", "D"))
@@ -502,3 +530,4 @@ def test_matches_brute_force(seed, types):
     a, b = rng.sample(names, 2)
     assert set(d.relationships_between(m, a, b, max_length=max_length).derived) == {
         x for x in expected if {x.source, x.target} == {a, b}}
+    assert set(d.derive_all(m, max_length=max_length)) == expected

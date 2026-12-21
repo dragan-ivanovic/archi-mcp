@@ -15,6 +15,7 @@ Must:
   The server exits with a non-zero status when no allowed directory is given, when one cannot be resolved to an
     existing directory, or when `--max-chain-length` is not a positive integer.
   Every request names the model it queries. No model selection is kept between requests.
+  The derived relationships in the SQL database use the server's limit on the maximum chain length.
   Every tool is marked as read-only.
   A rejected request is answered with a tool error that states the reason.
   Only MCP messages are written to stdout. Warnings and logs go to stderr.
