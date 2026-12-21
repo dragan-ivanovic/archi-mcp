@@ -75,6 +75,9 @@ ArchiMate 3.2 rules for structural, dependency (serving, access, influence), flo
   the other chains only if they matter.
 - Structural types, from strongest to weakest, are composition, aggregation, assignment, realization. A derived
   structural relationship takes the weakest type in its chain: composition then realization gives realization.
+- Triggering is transitive: A triggers B and B triggers C gives A triggers C, also combined with structural
+  relationships at either end. A derived triggering keeps a specialization only when every triggering in its chain
+  has it. Flow is not transitive: two flows in a row derive nothing.
 - Chains are limited in length (5 by default, set by whoever runs the server). Asking for a longer
   `max_chain_length` is rejected; say that longer chains were not searched when it matters.
 - Associations and specializations, junctions, and relationships that connect to other relationships never take part
