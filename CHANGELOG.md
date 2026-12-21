@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.1] - 2026-12-21
+
+### Added
+
+- An agent skill, `skills/archimate-mcp/SKILL.md`, that tells an agent how to answer model questions with the tools:
+  resolve names to ids, check paging, keep modeled and derived relationships apart and cite their chains, and read
+  specializations, placeholders, and access types correctly. The README says how to install it.
+- Continuous integration on GitHub Actions: the tests on Python 3.11 and the latest stable Python, and the spec lint,
+  on every push to `main` and every pull request.
+- This changelog.
+
+## [0.1.0] - 2026-12-21
+
+First release: a read-only MCP server over stdio for ArchiMate 3.2 models saved by Archi (`.archimate`).
+
+### Added
+
+- Reading of Archi's native format: elements, relationships, views, specializations (profiles), documentation,
+  properties, folders, access types, influence strengths, and directed associations. Sketch and canvas views are
+  skipped; files with a DTD are rejected.
+- Access limited to models inside the directories given with `--allowed-dir`. Parsed models are cached and read again
+  when the file changes.
+- Tools to read and find: `get_element`, `get_relationship`, `get_view`, `find_elements`, `find_relationships`,
+  `find_views`, `list_specializations`, `view_contents`, `views_containing`. Every list is paged.
+- `probable_duplicates`: groups of same-type elements whose names match after normalization.
+- Relationship derivation by the ArchiMate 3.2 structural, dependency, flow, and triggering rules, through
+  `relationships_between`, `relationships_of`, and `derive_from_relationship`. Every derived relationship lists the
+  modeled relationships of its chain. Chain length is limited by `--max-chain-length` (default 5).
+- README with installation and the `claude mcp add` command.
+
+[0.1.1]: https://github.com/dragan-ivanovic/archi-mcp/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/dragan-ivanovic/archi-mcp/releases/tag/v0.1.0
