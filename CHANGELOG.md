@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Windows support: model paths with drive letters, backslashes, and network paths are documented and tested, the
+  tests run on Windows in CI, and the README gives the setup commands for PowerShell.
+- The `.archimate` extension is accepted in any letter case, on every platform.
+- Error messages show paths as the request gave them, without doubled backslashes or added quotes.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
@@ -55,6 +64,7 @@ First release: a read-only MCP server over stdio for ArchiMate 3.2 models saved 
   modeled relationships of its chain. Chain length is limited by `--max-chain-length` (default 5).
 - README with installation and the `claude mcp add` command.
 
+[Unreleased]: https://github.com/dragan-ivanovic/archi-mcp/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/dragan-ivanovic/archi-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dragan-ivanovic/archi-mcp/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/dragan-ivanovic/archi-mcp/compare/v0.1.0...v0.1.1
