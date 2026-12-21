@@ -9,6 +9,7 @@ Purpose:
 
 Structure:
   ./.github/workflows/ci.yml: Checks every push and pull request: tests and spec lint
+  ./CHANGELOG.md: Notable changes in each release
   ./README.md: What the server offers, and how to install, run, and test it
   ./pyproject.toml: Project metadata and dependencies
   ./skills/archimate-mcp: Agent skill that explains how to answer model questions with the server's tools
@@ -18,6 +19,7 @@ Structure:
 
 Owns:
   ./.github/workflows/ci.yml
+  ./CHANGELOG.md
   ./README.md
   ./pyproject.toml
   ./.gitignore
