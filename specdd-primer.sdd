@@ -8,12 +8,14 @@ Purpose:
     Exchange format, model modification, and an HTTP transport can be added later.
 
 Structure:
+  ./README.md: What the server offers, and how to install, run, and test it
   ./pyproject.toml: Project metadata and dependencies
   ./src/archimate_mcp: The server package, one module per local spec
   ./tests: Checks; each test file is owned by the spec of the module it checks
   ./tests/fixtures: Small synthetic model files shared by the tests
 
 Owns:
+  ./README.md
   ./pyproject.toml
   ./.gitignore
   ./tests/conftest.py

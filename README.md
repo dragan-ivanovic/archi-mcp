@@ -1,0 +1,102 @@
+# ArchiMate Model MCP
+
+A read-only [MCP](https://modelcontextprotocol.io) server that lets an agent analyze ArchiMate 3.2 models made with
+[Archi](https://www.archimatetool.com) (`.archimate` files). Besides finding and reading elements, relationships, and
+views, it derives relationships by the ArchiMate 3.2 derivation rules and flags probable duplicate elements.
+
+The server runs over stdio, as the user, on the same machine. It never writes to a model file, and reads only model
+files inside the directories you allow.
+
+## Requirements
+
+- Python 3.11 or later
+- [uv](https://docs.astral.sh/uv/) (recommended) or pip
+
+## Install
+
+Install the `archimate-mcp` command from a clone of this repository:
+
+```sh
+git clone https://github.com/dragan-ivanovic/archi-mcp.git
+cd archi-mcp
+uv tool install .
+```
+
+`uv tool install` puts `archimate-mcp` in `~/.local/bin`. To use pip instead, run `pip install .` in a virtual
+environment.
+
+## Add it to Claude Code
+
+```sh
+claude mcp add archimate --scope user -- "$(command -v archimate-mcp)" --allowed-dir "$HOME/Models"
+```
+
+- Replace `$HOME/Models` with the directory that holds your models. Repeat `--allowed-dir` for each further directory.
+- `--scope user` makes the server available in every project. Leave it out to add it to the current project only.
+- `$(command -v archimate-mcp)` writes the command's absolute path into the configuration, so Claude Code finds it
+  even when `~/.local/bin` is not on its `PATH`.
+
+Check the result with `claude mcp list`, or with `/mcp` inside Claude Code. To remove it, run
+`claude mcp remove archimate --scope user`.
+
+## Run
+
+```sh
+archimate-mcp --allowed-dir DIR [--allowed-dir DIR ...] [--max-chain-length N]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--allowed-dir DIR` | A directory whose models may be read, subfolders included. At least one is required. |
+| `--max-chain-length N` | The longest derivation chain a request may ask for, and the length used when it asks for none. Default 5. |
+
+The server logs to stderr only; stdout carries the MCP protocol. It exits with status 2 when the options are wrong.
+
+## Tools
+
+Every tool takes `model`, the absolute path of an `.archimate` file. The server parses a model on first use and again
+only when the file changes, so edits in Archi are picked up on the next request once the model is saved.
+
+| Tool | What it returns |
+| --- | --- |
+| `get_element` | The full record of one element: documentation, specialization, folder, properties. |
+| `get_relationship` | The full record of one relationship, with both ends. |
+| `get_view` | The full record of one view. |
+| `find_elements` | Elements filtered by name, type, specialization, folder, placeholder status, or property. |
+| `find_relationships` | Relationships filtered by name, type, specialization, folder, property, source, target, or either end. |
+| `find_views` | Views filtered by name or folder. |
+| `list_specializations` | The specializations (Archi profiles) of the model, with the type each applies to. |
+| `view_contents` | The elements and relationships shown in a view. |
+| `views_containing` | The views that show an element or relationship. |
+| `probable_duplicates` | Groups of same-type elements whose names match after normalization (case, accents, punctuation, "(copy)"). |
+| `relationships_between` | Modeled and derived relationships between two elements, in either direction. |
+| `relationships_of` | Modeled and derived relationships from an element, or to it, optionally of given types. |
+| `derive_from_relationship` | The relationships derived from chains that include a given modeled relationship. |
+
+Types use Archi's names, such as `ApplicationService` or `ServingRelationship`.
+
+**Paging.** Every tool that returns a list is paged: `limit` (1 to 1000, default 100) and `offset`. A result has the
+form `{items, total, limit, offset}`.
+
+**Derived relationships** have no id. Each one lists the ids of the modeled relationships in its chain, so it can be
+explained or checked. For example, the structural and serving types given to `relationships_of` return everything an
+element contains and serves, directly or through its parts.
+
+## What is supported
+
+- Archi's native `.archimate` format, ArchiMate 3.2.
+- Sketch and canvas views are skipped.
+- Files with a DTD are rejected, which rules out XML entity attacks.
+
+The Open Exchange format, changing models, and an HTTP transport are not supported yet.
+
+## Development
+
+```sh
+uv venv
+uv pip install -e . "pytest>=8"
+.venv/bin/python -m pytest -q
+```
+
+The project is specified with [SpecDD](https://specdd.ai): every module has an `.sdd` spec next to it, and every
+scenario in a spec has a test. Run `specdd lint .` to check the specs.
