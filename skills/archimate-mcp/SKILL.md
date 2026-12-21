@@ -67,7 +67,13 @@ Pass the types the question needs.
 Use `query_sql` when the question is about many items at once: how many of each type, which components serve
 nothing, which elements appear in no view, which property values are used. Call `describe_sql_schema` first, once per
 conversation, and write SQL against what it says rather than guessing column names. Use the other tools to look up
-single items and for anything about derived relationships, which are not in the database.
+single items, and `relationships_of` or `relationships_between` to explain the derived relationships of one element.
+
+- Derived relationships are in `derived_relationships`, not in `relationships`, with one row per chain: the same
+  type, source, and target can appear several times. Use `SELECT DISTINCT type, source_id, target_id` to count or
+  list the relationships themselves, and the `chain` column to cite how one is derived. The first query that reads
+  the table computes it for the whole model; on a very large model that can exceed the time limit, and the reason
+  then tells you to fall back on `relationships_of`.
 
 - A relationship's end can be an element or a relationship. Join ends to `concepts`, or check `source_kind` and
   `target_kind`, or relationships drawn onto relationships will silently drop out of a join with `elements`.

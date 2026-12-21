@@ -95,8 +95,9 @@ Types use Archi's names, such as `ApplicationService` or `ServingRelationship`.
 form `{items, total, limit, offset}`.
 
 **SQL.** `query_sql` runs one statement against an in-memory SQLite database built from the model: elements,
-relationships, views and their members, specializations, and properties. Derived relationships are not in it. Only
-statements that read are allowed, a query is stopped after 5 seconds, and nothing is written to disk.
+relationships, views and their members, specializations, and properties. Derived relationships are in a separate
+table, one row per chain, computed for the whole model the first time a query reads it. Only statements that read are
+allowed, a query is stopped after 5 seconds, and nothing is written to disk.
 
 **Derived relationships** have no id. Each one lists the ids of the modeled relationships in its chain, so it can be
 explained or checked. For example, the structural and serving types given to `relationships_of` return everything an

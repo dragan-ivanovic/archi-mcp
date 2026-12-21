@@ -21,7 +21,7 @@ longer become a valid chain, and never go beyond the maximum chain length. Nothi
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -43,6 +43,10 @@ Direction = Literal["outgoing", "incoming"]
 
 class DerivationError(ValueError):
     """A request naming an id that is not an element or relationship of the kind it needs."""
+
+
+class DerivationStopped(Exception):
+    """Deriving a whole model was stopped by its caller before it finished."""
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,25 @@ def derive_from_relationship(model: Model, relationship_id: str, *, max_length: 
         raise DerivationError(f"the model has no relationship with the id {relationship_id!r}")
     graph = _Graph(model)
     return _derive(model, graph, graph.through(rel, max_length), max_length)
+
+
+def derive_all(model: Model, *, max_length: int, stop: Callable[[], bool] = lambda: False) -> tuple[Derived, ...]:
+    """Every relationship derived in the model: the outgoing derived relationships of every element, together.
+
+    `stop` is asked before each element and each chain; when it answers true, DerivationStopped is raised.
+    """
+    graph = _Graph(model)
+
+    def chains() -> Iterator[tuple[Step, ...]]:
+        for element in sorted(model.elements):
+            if stop():
+                raise DerivationStopped
+            for chain in graph.forward(element, max_length):
+                if stop():
+                    raise DerivationStopped
+                yield chain
+
+    return _derive(model, graph, chains(), max_length)
 
 
 # --- deriving from chains

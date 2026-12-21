@@ -12,6 +12,8 @@ All notable changes to this project are recorded here. The format follows
   relationships, views and their members, specializations, properties, and a `concepts` view for relationship ends),
   and `query_sql` runs one read-only query against it, with paging and a 5-second limit. Nothing is written to disk.
   The skill says when to use SQL and when to use the other tools.
+- Derived relationships in SQL: a `derived_relationships` table with one row per chain, computed by the same
+  derivation rules for the whole model the first time a query reads it, with the server's maximum chain length.
 
 ## [0.2.0] - 2026-12-21
 

@@ -348,7 +348,8 @@ async def test_query_sql_through_mcp(analysis):
 async def test_describe_sql_schema_through_mcp(analysis):
     result = await call(server_for(analysis), "describe_sql_schema", model=str(analysis / "a.archimate"))
     tables = {t["name"] for t in result.structured_content["tables"]}
-    assert tables == {"elements", "relationships", "views", "view_members", "specializations", "properties", "concepts"}
+    assert tables == {"elements", "relationships", "views", "view_members", "specializations", "properties",
+                      "derived_relationships", "concepts"}
 
 
 @pytest.mark.anyio
@@ -369,3 +370,12 @@ async def test_query_sql_rejects_a_model_outside_the_allowed_directories(analysi
     other.write_bytes(ANALYSIS)
     result = await call(server_for(analysis), "query_sql", model=str(other), sql="SELECT 1")
     assert result.is_error
+
+
+@pytest.mark.anyio
+async def test_derived_relationships_in_sql_use_the_server_limit(analysis):
+    server = server_for(analysis, max_chain_length=3)
+    reach = "SELECT target_id FROM derived_relationships WHERE source_id = 'N1' AND type = 'CompositionRelationship' " \
+            "ORDER BY target_id"
+    result = await call(server, "query_sql", model=str(analysis / "a.archimate"), sql=reach)
+    assert result.structured_content["items"] == [["N3"], ["N4"]]
