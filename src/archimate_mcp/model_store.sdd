@@ -1,0 +1,52 @@
+Spec: Model Store
+
+Purpose:
+  Keep each requested model parsed and current with its file.
+
+Owns:
+  ./model_store.py
+  /tests/test_model_store.py
+
+Must:
+  The model file is the only source of truth. Any stored or cached copy of a model is derived from it and can be
+    discarded and rebuilt.
+  Before answering a request, the model file's modification time is compared with the modification time of the last
+    parse. The model is parsed again when it differs. When it is the same, the content hash is compared with the hash
+    of the last parse, and the model is parsed again when that differs. A query sees one complete version of a model,
+    never a partly reparsed one.
+  A model is identified by its absolute file path, as given in the request. Models with the same file name in
+    different directories are distinct models.
+  A file is read only after the path policy accepts its path.
+
+Depends on:
+  ./path_policy.py
+  ./archi_reader.py
+  ./model.py
+
+Scenario: model file changed on disk
+  Given a model has been queried
+  And the model file is then changed
+  When the model is queried again
+  Then the result reflects the changed file
+
+Scenario: model file changed with the same modification time
+  Given a model has been queried
+  And the model file content is changed and its modification time is restored
+  When the model is queried again
+  Then the result reflects the changed file
+
+Scenario: model file unchanged on disk
+  Given a model has been queried
+  And the model file has the same modification time and the same content hash
+  When the model is queried again
+  Then the model is not parsed again
+
+Scenario: separate models
+  Given two clients send requests naming different models
+  When one client queries its model
+  Then the result contains nothing from the other model
+
+Scenario: same file name in different directories
+  Given two models with the same file name in different allowed directories
+  When a client queries one of them by its absolute path
+  Then the result contains nothing from the other model

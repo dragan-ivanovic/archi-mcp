@@ -1,0 +1,125 @@
+Spec: Model
+
+Purpose:
+  Hold one parsed ArchiMate model in memory, in a form that does not depend on the file format or the transport.
+
+Owns:
+  ./model.py
+  /tests/test_model.py
+
+Must:
+  Each element and relationship is represented with its type and at most one specialization (an Archi profile).
+  A specialization belongs to one element or relationship type, so equal specialization names on different types are
+    different specializations.
+  The model keeps every specialization it defines, with the type it belongs to, including specializations that no
+    element or relationship has.
+  Elements and relationships are identified by the id in the file, never by name. Several may share a name, including
+    across types, and none is merged or rejected for it. Ids are opaque strings with no assumed format.
+  Each element, relationship, and view has a name and documentation, either of which may be empty. An association also
+    records whether it is directed.
+  An access relationship may have an access type, and an influence relationship may have an influence strength.
+  An element whose name, trimmed, starts with `*` is a placeholder: it does not stand for one specific individual. It
+    keeps its name unchanged and is flagged as a placeholder.
+  The source and the target of a relationship are each an element or another relationship.
+  Each element, relationship, and view has a container, the level 1 folder it is in, and a location, the names of the
+    sub-folders below that folder, outermost first. The location is informational only and carries no meaning in the
+    model.
+  Each element and relationship carries its properties as a map from a key to a non-empty list of values. A value may
+    be an empty string, for a property that has a key and no value. All entries are kept, including repeated identical
+    key-value pairs. The order of properties, and of values under one key, is not significant.
+  A view is represented by the elements and relationships that appear in it. Notes, groups, diagram layout, and
+    styling are not represented.
+  A model is rejected when two of its elements, relationships, or views share an id, when the source or target of a
+    relationship is not an element or relationship of the model, or when a view refers to an element or relationship
+    that the model does not have.
+
+Forbids:
+  ./archi_reader.py
+
+Scenario: specialized and vanilla elements
+  Given a model has an application service with the specialization "Integration Service"
+  And another application service with no specialization
+  When a client asks for the application services
+  Then the first is returned with the specialization "Integration Service"
+  And the second is returned with no specialization
+
+Scenario: elements with the same name
+  Given an application component and an application service have the same name
+  When a client asks for the elements by name
+  Then both are returned as distinct elements with their own ids
+  And no warning or error is raised
+
+Scenario: placeholder element
+  Given an element is named "*Backend Service"
+  When a client asks for the element
+  Then it is returned with the name "*Backend Service"
+  And it is flagged as a placeholder
+
+Scenario: relationship targeting a relationship
+  Given an association whose target is another relationship
+  When a client asks for the association
+  Then its target is that relationship
+
+Scenario: container and location
+  Given an element is in the folder "Application", sub-folder "B&T", sub-folder "Imported"
+  When a client asks for the element
+  Then its container is "Application"
+  And its location is "B&T", "Imported"
+
+Scenario: view in a sub-folder
+  Given a view is in the folder "Views", sub-folder "Infra"
+  When a client asks for the view
+  Then its container is "Views"
+  And its location is "Infra"
+
+Scenario: properties of an element
+  Given an element has the properties `VC` = `Lending` and `Source` = `PD_Export`
+  When a client asks for the element
+  Then both properties are returned with their keys and values
+
+Scenario: repeated property key
+  Given an element has two properties with the key `stereotype`, with the values `abstract` and `virtual`
+  When a client asks for the element
+  Then the key `stereotype` is returned with both values
+  And filtering by `stereotype` = `virtual` matches the element
+
+Scenario: identical key-value pair repeated
+  Given an element has the property `stereotype` = `virtual` twice
+  When a client asks for the element
+  Then the key `stereotype` is returned with the value `virtual` twice
+
+Scenario: property without a value
+  Given an element has a property with the key `card` and no value
+  When a client asks for the element
+  Then the key `card` is returned with a list holding one empty string
+
+Scenario: documentation of an element
+  Given an element has documentation
+  When a client asks for the element
+  Then its documentation is returned
+
+Scenario: named relationship
+  Given a relationship is named "reads contracts"
+  When a client asks for the relationship
+  Then it is returned with the name "reads contracts"
+
+Scenario: directed and undirected associations
+  Given a directed association and an undirected association
+  When a client asks for each of them
+  Then the first is returned as directed
+  And the second is returned as undirected
+
+Scenario: shared id
+  Given an element and a view have the same id
+  When the model is built
+  Then it is rejected
+
+Scenario: relationship with an unknown end
+  Given a relationship whose target is not an element or relationship of the model
+  When the model is built
+  Then it is rejected
+
+Scenario: view with an unknown member
+  Given a view that refers to an element the model does not have
+  When the model is built
+  Then it is rejected

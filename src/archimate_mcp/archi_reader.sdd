@@ -1,0 +1,56 @@
+Spec: Archi Reader
+
+Purpose:
+  Turn an Archi `.archimate` file into a model.
+
+Owns:
+  ./archi_reader.py
+  /tests/test_archi_reader.py
+
+Must:
+  When a file lists several profiles on one element or relationship, the first is used, the others are ignored, and a
+    warning is logged to stderr.
+  An access relationship has an access type, and an influence relationship an influence strength, only when the file
+    gives one. No default is assumed.
+  An element drawn inside a group or another element in a view still appears in the view.
+
+Must not:
+  Resolve external entities or DTDs while parsing a model file.
+
+Depends on:
+  ./model.py
+
+Scenario: more than one specialization
+  Given an element lists two profiles
+  When a client asks for the element
+  Then the element is returned with the first profile only
+  And a warning is logged to stderr
+
+Scenario: relationship drawn on a relationship
+  Given a view draws an association from an element to another relationship
+  When a client asks for the relationships in the view
+  Then both the association and the other relationship are returned
+
+Scenario: element nested in a group
+  Given a view contains a group
+  And an element is drawn inside the group
+  When a client asks for the elements in the view
+  Then the element is returned
+  And the group is not returned
+
+Scenario: external entity in a model file
+  Given a model file declares an external entity that points to a file outside every allowed directory
+  When a client queries the model
+  Then the request is rejected
+  And the file the entity points to is not read
+
+Scenario: expanding entities in a model file
+  Given a model file declares nested entities that expand to a very large text
+  When a client queries the model
+  Then the request is rejected
+  And the server still answers requests for other models
+
+Scenario: access relationship without an access type
+  Given an access relationship has no access type in the file
+  When a client asks for the relationship
+  Then it is returned with no access type
