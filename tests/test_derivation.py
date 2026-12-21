@@ -252,6 +252,81 @@ def test_specialization_of_a_derived_triggering():
     assert x.specialization == api
 
 
+# Scenario: triggering derived from two triggerings
+def test_triggering_derived_from_two_triggerings():
+    m = model(("AB", "Triggering", "A", "B"), ("BC", "Triggering", "B", "C"))
+    assert derived(between(m, "A", "C").derived) == [("Triggering", "A", "C", ("AB", "BC"))]
+
+
+# Scenario: triggering derived from three triggerings
+def test_triggering_derived_from_three_triggerings():
+    m = model(("AB", "Triggering", "A", "B"), ("BC", "Triggering", "B", "C"), ("CD", "Triggering", "C", "D"))
+    found = d.relationships_of(m, "A", types={"TriggeringRelationship"}, max_length=L)
+    assert derived(found.derived) == [
+        ("Triggering", "A", "C", ("AB", "BC")), ("Triggering", "A", "D", ("AB", "BC", "CD"))]
+
+
+def test_triggerings_respect_the_maximum_chain_length():
+    m = model(("AB", "Triggering", "A", "B"), ("BC", "Triggering", "B", "C"), ("CD", "Triggering", "C", "D"))
+    assert between(m, "A", "D", max_length=2).derived == ()
+    assert len(between(m, "A", "D", max_length=3).derived) == 1
+
+
+# Scenario: triggerings combined with structural relationships
+def test_triggerings_combined_with_structural_relationships():
+    m = model(("PA", "Composition", "P", "A"), ("AB", "Triggering", "A", "B"), ("BC", "Triggering", "B", "C"),
+              ("CQ", "Composition", "C", "Q"))
+    assert derived(between(m, "P", "Q").derived) == [("Triggering", "P", "Q", ("PA", "AB", "BC", "CQ"))]
+
+
+def test_structural_relationships_between_triggerings_are_not_combined():
+    m = model(("AB", "Triggering", "A", "B"), ("BC", "Composition", "B", "C"), ("CD", "Triggering", "C", "D"))
+    assert between(m, "A", "D").derived == ()
+
+
+# Scenario: triggerings that form a cycle
+def test_triggerings_that_form_a_cycle():
+    m = model(("AB", "Triggering", "A", "B"), ("BC", "Triggering", "B", "C"), ("CA", "Triggering", "C", "A"))
+    assert derived(d.relationships_of(m, "A", max_length=L).derived) == [("Triggering", "A", "C", ("AB", "BC"))]
+
+
+# Scenario: derived triggering that already exists in the model
+def test_derived_triggering_that_already_exists_in_the_model():
+    m = model(("AB", "Triggering", "A", "B"), ("BC", "Triggering", "B", "C"), ("AC", "Triggering", "A", "C"))
+    assert between(m, "A", "C").derived == ()
+
+
+# Scenario: shared specialization of triggerings
+def test_shared_specialization_of_triggerings():
+    api = Specialization("API Call", "TriggeringRelationship")
+    m = model(("AB", "Triggering", "A", "B", {"specialization": api}),
+              ("BC", "Triggering", "B", "C", {"specialization": api}))
+    (x,) = between(m, "A", "C").derived
+    assert x.specialization == api
+
+
+# Scenario: different specializations of triggerings
+def test_different_specializations_of_triggerings():
+    api = Specialization("API Call", "TriggeringRelationship")
+    m = model(("AB", "Triggering", "A", "B", {"specialization": api}), ("BC", "Triggering", "B", "C"))
+    (x,) = between(m, "A", "C").derived
+    assert x.specialization is None
+
+
+def test_specialization_of_a_triggering_combined_with_structural_relationships():
+    api = Specialization("API Call", "TriggeringRelationship")
+    m = model(("PA", "Composition", "P", "A"), ("AB", "Triggering", "A", "B", {"specialization": api}),
+              ("BC", "Triggering", "B", "C", {"specialization": api}))
+    (x,) = between(m, "P", "C").derived
+    assert x.specialization == api
+
+
+# Scenario: flows are not combined
+def test_flows_are_not_combined():
+    m = model(("AB", "Flow", "A", "B"), ("BC", "Flow", "B", "C"))
+    assert between(m, "A", "C").derived == ()
+
+
 # Scenario: chain longer than the maximum
 def test_chain_longer_than_the_maximum():
     m = model(("AB", "Composition", "A", "B"), ("BC", "Composition", "B", "C"), ("CD", "Composition", "C", "D"))
@@ -394,14 +469,20 @@ def _brute_force_filter(m, chains, max_length):
     return kept
 
 
-@pytest.mark.parametrize("seed", range(300))
-def test_matches_brute_force(seed):
+ALL_TYPES = [*d.STRUCTURAL, *sorted(d.DEPENDENCY), "FlowRelationship", "TriggeringRelationship",
+             "AssociationRelationship"]
+TRIGGERING_AND_STRUCTURAL = [*d.STRUCTURAL, "TriggeringRelationship", "TriggeringRelationship"]
+
+
+@pytest.mark.parametrize(
+    ("seed", "types"),
+    [(s, ALL_TYPES) for s in range(300)] + [(s, TRIGGERING_AND_STRUCTURAL) for s in range(300, 400)],
+)
+def test_matches_brute_force(seed, types):
     import random
 
     rng = random.Random(seed)
     names = list("ABCDEF")
-    types = [*d.STRUCTURAL, *sorted(d.DEPENDENCY), "FlowRelationship", "TriggeringRelationship",
-             "AssociationRelationship"]
     rels = [
         Relationship(id=f"r{i:02}", type=rng.choice(types), source=rng.choice(names), target=rng.choice(names))
         for i in range(rng.randint(3, 11))

@@ -8,10 +8,11 @@ A chain is written as one letter per step:
     f  flow
     t  triggering
 
-The four rules are then one pattern, with at least one structural step around every flow or triggering:
+The four rules are then one pattern. A flow needs at least one structural step around it; triggerings need one, or
+a second triggering:
 
     structural  ss+          dependency  s+d
-    flow        s+fr* | fr+  triggering  s+ts* | ts+
+    flow        s+fr* | fr+  triggering  s+t+s* | t+s+ | tt+
 
 The rule on loops makes every chain a simple path: no element appears twice. Searches stop as soon as a path can no
 longer become a valid chain, and never go beyond the maximum chain length. Nothing here changes the model.
@@ -32,10 +33,10 @@ DEPENDENCY = frozenset({"ServingRelationship", "AccessRelationship", "InfluenceR
 LETTER = {**dict.fromkeys(STRUCTURAL, "s"), **dict.fromkeys(DEPENDENCY, "d"),
           "FlowRelationship": "f", "TriggeringRelationship": "t"}
 
-_VALID = re.compile(r"ss+|s+d|s+fr*|fr+|s+ts*|ts+")
-_PREFIX = re.compile(r"s*|s+d|s*fr*|s*ts*")  # can still grow into a valid chain at its end
-_SUFFIX = re.compile(r"s*|s*d|r*|s*fr*|s*ts*")  # can still grow into a valid chain at its start
-_INFIX = re.compile(r"s*d?|r*|s*fr*|s*ts*")  # can still grow at both ends
+_VALID = re.compile(r"ss+|s+d|s+fr*|fr+|s+t+s*|t+s+|tt+")
+_PREFIX = re.compile(r"s*|s+d|s*fr*|s*t+s*")  # can still grow into a valid chain at its end
+_SUFFIX = re.compile(r"s*|s*d|r*|s*fr*|s*t+s*")  # can still grow into a valid chain at its start
+_INFIX = re.compile(r"s*d?|r*|s*fr*|s*t*s*")  # can still grow at both ends
 
 Direction = Literal["outgoing", "incoming"]
 
@@ -159,9 +160,11 @@ def _from_chain(chain: tuple[Step, ...]) -> Derived:
     if set(letters) == {"s"}:
         weakest = max((step.relationship.type for step in chain), key=STRUCTURAL.index)
         return Derived(weakest, source, target, ids)
-    key = next(step.relationship for step in chain if step.letter in "dft")
+    keys = [step.relationship for step in chain if step.letter in "dft"]
+    key = keys[0]
+    shared = {k.specialization for k in keys}  # several only for triggerings
     return Derived(
-        key.type, source, target, ids, key.specialization,
+        key.type, source, target, ids, shared.pop() if len(shared) == 1 else None,
         access_type=key.access_type if key.type == "AccessRelationship" else None,
         influence_strength=key.influence_strength if key.type == "InfluenceRelationship" else None,
     )

@@ -39,10 +39,13 @@ Must:
     is derived. Both can apply to one flow, giving a flow from A to B. A derived flow keeps the specialization of the
     flow it is derived from. In such a chain, the structural relationships from B to Y are read in reverse, from Y to B,
     both for the order of the chain and for the rule on loops.
-  From a triggering from X to Y and a chain of one or more structural relationships from A to X, a triggering from A to
-    Y is derived. From a triggering from X to Y and a chain of one or more structural relationships from Y to B, a
-    triggering from X to B is derived. Both can apply to one triggering, giving a triggering from A to B. A derived
-    triggering keeps the specialization of the triggering it is derived from.
+  Triggerings from X to Y are one or more triggering relationships in which the source of each is the target of the
+    previous one, the first from X and the last to Y. From triggerings from X to Y and a chain of one or more
+    structural relationships from A to X, a triggering from A to Y is derived. From triggerings from X to Y and a chain
+    of one or more structural relationships from Y to B, a triggering from X to B is derived. Both can apply to the
+    same triggerings, giving a triggering from A to B. From two or more triggerings from X to Y alone, a triggering
+    from X to Y is derived. A derived triggering keeps the specialization that all the triggering relationships it is
+    derived from share, and has no specialization when they do not share one.
   One derived relationship is returned per chain, whichever rule derives it.
   A derived relationship is marked as derived and has a type, a source, a target, and the ordered ids of the modeled
     relationships in its chain. It has no id and no properties of its own. A derived structural relationship has no
@@ -217,6 +220,50 @@ Scenario: specialization of a derived triggering
   When a client asks for the relationships between A and Y
   Then a derived triggering from A to Y is returned
   And its specialization is "API Call"
+
+Scenario: triggering derived from two triggerings
+  Given a triggering from A to B and a triggering from B to C
+  When a client asks for the relationships between A and C
+  Then a derived triggering from A to C is returned
+  And its chain is the triggering from A to B followed by the triggering from B to C
+
+Scenario: triggering derived from three triggerings
+  Given triggerings from A to B, B to C, and C to D
+  When a client asks for the outgoing triggering relationships of A
+  Then derived triggerings from A to C and from A to D are returned
+
+Scenario: triggerings combined with structural relationships
+  Given a composition from P to A, triggerings from A to B and B to C, and a composition from C to Q
+  When a client asks for the relationships between P and Q
+  Then a derived triggering from P to Q is returned
+  And its chain is the composition from P to A, the triggerings from A to B and B to C, and the composition from C to Q
+
+Scenario: triggerings that form a cycle
+  Given triggerings from A to B, B to C, and C to A
+  When a client asks for the outgoing relationships of A
+  Then the only derived relationship returned is a triggering from A to C
+
+Scenario: derived triggering that already exists in the model
+  Given triggerings from A to B, B to C, and A to C
+  When a client asks for the relationships between A and C
+  Then no derived relationship is returned
+
+Scenario: shared specialization of triggerings
+  Given a triggering from A to B and a triggering from B to C, both with the specialization "API Call"
+  When a client asks for the relationships between A and C
+  Then a derived triggering from A to C is returned
+  And its specialization is "API Call"
+
+Scenario: different specializations of triggerings
+  Given a triggering from A to B with the specialization "API Call" and a triggering from B to C with none
+  When a client asks for the relationships between A and C
+  Then a derived triggering from A to C is returned
+  And it has no specialization
+
+Scenario: flows are not combined
+  Given a flow from A to B and a flow from B to C
+  When a client asks for the relationships between A and C
+  Then no derived relationship is returned
 
 Scenario: chain longer than the maximum
   Given compositions from A to B, B to C, and C to D
