@@ -82,7 +82,8 @@ single items, and `relationships_of` or `relationships_between` to explain the d
 - `location` is a JSON array; use `json_each` to search it.
 - Results are paged like the other tools: compare `total` with the rows received. Prefer aggregating in SQL to
   fetching many rows.
-- Queries are stopped after 5 seconds. Only statements that read are allowed.
+- Queries are stopped after a time limit, 5 seconds unless the server sets another; `describe_sql_schema` states it.
+  Only statements that read are allowed.
 
 ## Derived relationships
 

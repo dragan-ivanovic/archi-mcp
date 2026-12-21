@@ -49,7 +49,8 @@ Must:
   The same description can be given as Markdown, for the documentation.
   A client can run one SQL statement that only reads. The result gives the column names and the rows, paged like
     other results.
-  A query that runs for more than 5 seconds is stopped and rejected.
+  A query that runs longer than the time limit given when the database is built, 5 seconds when none is given, is
+    stopped and rejected. The schema description states the time limit in force.
   A rejected query is answered with the reason, including SQLite's message when SQLite gives one.
 
 Must not:
@@ -177,7 +178,7 @@ Scenario: several statements rejected
 
 Scenario: query that runs too long
   When a client runs a recursive query that never ends
-  Then the query is stopped and rejected after about 5 seconds
+  Then the query is stopped and rejected after about the time limit
 
 Scenario: SQL error
   When a client runs "SELECT nme FROM elements"

@@ -58,7 +58,8 @@ the [SQL reference](sql-reference.md).
 - Read-only. No tool changes the model.
 - Archi's native `.archimate` files only; not the Open Exchange format. Sketch and canvas views are not read.
 - Derivation follows chains of up to 5 relationships by default (`--max-chain-length`).
-- A SQL query is stopped after 5 seconds. On a very large model, the first query over derived relationships can hit
+- A SQL query is stopped after 5 seconds, unless the server is started with another `--sql-timeout`. On a very large
+  model, the first query over derived relationships can hit
   that limit; Claude then falls back on the tools that derive for one element at a time.
 - Only models inside the directories given with `--allowed-dir` can be read.
 - After you save the model in Archi, the next question sees the change. Unsaved edits are not seen.
@@ -74,5 +75,5 @@ the [SQL reference](sql-reference.md).
 | `model file cannot be read` | The file is missing or not readable | Check the path and the file's permissions |
 | `model file rejected: …` | The file is not valid Archi XML, or uses a specialization it does not define | Open and save the model in Archi, then try again |
 | `max_chain_length must be between 1 and the server limit` | A longer chain was asked for than the server allows | Ask for less, or restart the server with a higher `--max-chain-length` |
-| `the query was stopped after 5 seconds` | A SQL query ran too long | Ask a narrower question, or aggregate in SQL instead of listing rows |
+| `the query was stopped after 5 seconds` | A SQL query ran too long | Ask a narrower question, aggregate in SQL instead of listing rows, or raise `--sql-timeout` |
 | `deriving every relationship in the model took longer than …` | The model is too large to derive in one go | Ask about one element at a time |

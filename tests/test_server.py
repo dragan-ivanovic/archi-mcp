@@ -152,6 +152,45 @@ def test_allowed_directory_that_cannot_be_resolved(tmp_path):
     assert b"missing" in done.stderr
 
 
+# Scenario: invalid SQL timeout
+@pytest.mark.parametrize("value", ["0", "-1", "inf", "nan", "soon"])
+def test_invalid_sql_timeout(models, value):
+    done = run_server("--allowed-dir", str(models), "--sql-timeout", value)
+    assert done.returncode != 0
+    assert b"--sql-timeout" in done.stderr
+
+
+
+def test_valid_sql_timeout_is_accepted(models):
+    done = run_server("--allowed-dir", str(models), "--sql-timeout", "2.5")
+    assert done.returncode == 0, done.stderr
+
+
+# Scenario: SQL timeout from the command line
+@pytest.mark.anyio
+async def test_sql_timeout_from_the_command_line(analysis):
+    import time
+
+    policy = PathPolicy.from_allowed_dirs([str(analysis)], log=io.StringIO())
+    server = build_server(ModelStore(policy), sql_timeout=0.3)
+    model = str(analysis / "a.archimate")
+    endless = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c"
+    async with Client(server) as client:
+        started = time.monotonic()
+        result = await client.call_tool("query_sql", {"model": model, "sql": endless})
+        elapsed = time.monotonic() - started
+        schema = (await client.call_tool("describe_sql_schema", {"model": model})).structured_content
+    assert result.is_error and "0.3 seconds" in text(result)
+    assert elapsed < 3
+    assert any("0.3 seconds" in note for note in schema["notes"])
+
+
+def test_sql_timeout_defaults_to_five_seconds():
+    from archimate_mcp import server as server_module
+
+    assert server_module.DEFAULT_SQL_TIMEOUT == 5
+
+
 # Scenario: invalid server limit
 @pytest.mark.parametrize("value", ["0", "-3", "five"])
 def test_invalid_server_limit(models, value):

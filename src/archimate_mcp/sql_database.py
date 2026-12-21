@@ -18,7 +18,7 @@ from typing import Any
 from archimate_mcp import derivation, queries
 from archimate_mcp.model import Element, Model, Relationship
 
-TIME_LIMIT = 5  # seconds; server.sdd task #3 makes it a command-line option
+TIME_LIMIT = 5  # seconds, when the server gives no --sql-timeout
 DEFAULT_MAX_CHAIN_LENGTH = 5
 DERIVED = "derived_relationships"
 _PROGRESS_STEPS = 10_000  # SQLite virtual-machine steps between time checks
@@ -151,8 +151,8 @@ JOINS = (
 )
 
 
-def describe_schema() -> dict[str, Any]:
-    """Every table and column of the database, what each holds, and how the tables join."""
+def describe_schema(*, time_limit: float = TIME_LIMIT) -> dict[str, Any]:
+    """Every table and column of the database, what each holds, how the tables join, and the time limit in force."""
     return {
         "tables": [
             {"name": t.name, "description": t.description,
@@ -165,7 +165,7 @@ def describe_schema() -> dict[str, Any]:
             "pragma_table_info.",
             "No foreign keys are declared, because a relationship's end can be an element or a relationship.",
             "Empty text is the empty string; NULL means that a column does not apply or the model does not say.",
-            f"A query is stopped after {TIME_LIMIT} seconds. The first query that reads derived_relationships also "
+            f"A query is stopped after {time_limit:g} seconds. The first query that reads derived_relationships also "
             "computes it, within the same limit.",
             "derived_relationships uses the server's maximum chain length. Modeled relationships are only in "
             "relationships, derived ones only in derived_relationships.",
@@ -264,8 +264,11 @@ def _derived_rows(found: tuple[derivation.Derived, ...]) -> list[tuple[Any, ...]
 class SqlDatabase:
     """The SQL database of one parsed model."""
 
-    def __init__(self, model: Model, *, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH) -> None:
+    def __init__(
+        self, model: Model, *, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH, time_limit: float = TIME_LIMIT
+    ) -> None:
         self._model = model
+        self._time_limit = time_limit
         self._max_chain_length = max_chain_length
         self._derived = "empty"  # then "filled", or "stopped" when deriving took too long
         self._stopped_reason = ""
@@ -317,12 +320,13 @@ class SqlDatabase:
             self._derived = "filled"
 
     def query(
-        self, statement: str, *, limit: int | None = None, offset: int = 0, time_limit: float = TIME_LIMIT
+        self, statement: str, *, limit: int | None = None, offset: int = 0, time_limit: float | None = None
     ) -> dict[str, Any]:
         """Run one reading statement and return its column names and one page of its rows.
 
         Rows are counted as they come, and only the page is kept, so a large result costs time, not memory.
         """
+        time_limit = self._time_limit if time_limit is None else time_limit
         paging = queries.paginate([], limit, offset)  # checks the paging values before running anything
         first, end = paging["offset"], paging["offset"] + paging["limit"]
         deadline = time.monotonic() + time_limit
@@ -366,8 +370,9 @@ def _json_ready(value: Any) -> Any:
 class SqlDatabases:
     """The SQL database of each model, built on first use and rebuilt when the model is parsed again."""
 
-    def __init__(self, *, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH) -> None:
+    def __init__(self, *, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH, time_limit: float = TIME_LIMIT) -> None:
         self._max_chain_length = max_chain_length
+        self._time_limit = time_limit
         self._built: dict[str, tuple[Model, SqlDatabase]] = {}
         self._lock = threading.Lock()
 
@@ -375,6 +380,7 @@ class SqlDatabases:
         with self._lock:
             known = self._built.get(key)
             if known is None or known[0] is not model:
-                known = (model, SqlDatabase(model, max_chain_length=self._max_chain_length))
+                built = SqlDatabase(model, max_chain_length=self._max_chain_length, time_limit=self._time_limit)
+                known = (model, built)
                 self._built[key] = known
             return known[1]

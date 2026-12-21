@@ -1,12 +1,14 @@
 """Offer the model operations to an agent as MCP tools over stdio.
 
-Run as `archimate-mcp --allowed-dir DIR [--allowed-dir DIR ...] [--max-chain-length N]`. Every tool is read-only and
-every request names the model it queries; nothing is remembered between requests except parsed models.
+Run as `archimate-mcp --allowed-dir DIR [--allowed-dir DIR ...] [--max-chain-length N] [--sql-timeout SECONDS]`.
+Every tool is read-only and every request names the model it queries; nothing is remembered between requests except
+parsed models.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
@@ -23,6 +25,7 @@ from archimate_mcp.model_store import ModelStore, ModelUnavailable
 from archimate_mcp.path_policy import ConfigurationError, PathPolicy, PathRejected
 
 DEFAULT_MAX_CHAIN_LENGTH = 5
+DEFAULT_SQL_TIMEOUT = sql_database.TIME_LIMIT
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
@@ -68,7 +71,9 @@ REJECTIONS = (
 )
 
 
-def build_server(store: ModelStore, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH) -> MCPServer:
+def build_server(
+    store: ModelStore, max_chain_length: int = DEFAULT_MAX_CHAIN_LENGTH, sql_timeout: float = DEFAULT_SQL_TIMEOUT
+) -> MCPServer:
     """Register the read tools. `max_chain_length` is the largest chain length a derivation request may give."""
     server = MCPServer(name="archimate-mcp", instructions=INSTRUCTIONS)
     max_chain_length_limit = max_chain_length
@@ -242,13 +247,13 @@ def build_server(store: ModelStore, max_chain_length: int = DEFAULT_MAX_CHAIN_LE
             model,
         )
 
-    sql_databases = sql_database.SqlDatabases(max_chain_length=max_chain_length_limit)
+    sql_databases = sql_database.SqlDatabases(max_chain_length=max_chain_length_limit, time_limit=sql_timeout)
 
     @server.tool(annotations=READ_ONLY)
     def describe_sql_schema(model: ModelPath) -> dict[str, Any]:
         """The tables and columns of the SQL database that query_sql runs against, what each holds, and how the
         tables join. Read it before writing SQL."""
-        return answer(lambda m: sql_database.describe_schema(), model)
+        return answer(lambda m: sql_database.describe_schema(time_limit=sql_timeout), model)
 
     @server.tool(annotations=READ_ONLY)
     def query_sql(model: ModelPath, sql: SqlStatement, limit: Limit = None, offset: Offset = 0) -> dict[str, Any]:
@@ -299,6 +304,16 @@ def _positive_int(text: str) -> int:
     return value
 
 
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number of seconds: {text!r}") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a positive, finite number of seconds, not {text}")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="archimate-mcp", description="Read-only MCP server for Archi models.")
     parser.add_argument(
@@ -309,13 +324,17 @@ def main(argv: list[str] | None = None) -> int:
         "--max-chain-length", type=_positive_int, default=DEFAULT_MAX_CHAIN_LENGTH, metavar="N",
         help=f"largest chain length a derivation request may give (default {DEFAULT_MAX_CHAIN_LENGTH})",
     )
-    args = parser.parse_args(argv)  # Exits with status 2 and a message on stderr for a bad --max-chain-length.
+    parser.add_argument(
+        "--sql-timeout", type=_positive_seconds, default=DEFAULT_SQL_TIMEOUT, metavar="SECONDS",
+        help=f"time after which a SQL query is stopped (default {DEFAULT_SQL_TIMEOUT})",
+    )
+    args = parser.parse_args(argv)  # Exits with status 2 and a message on stderr for a bad option value.
     try:
         policy = PathPolicy.from_allowed_dirs(args.allowed_dir)
     except ConfigurationError as exc:
         print(f"archimate-mcp: {exc}", file=sys.stderr)
         return 2
-    build_server(ModelStore(policy), args.max_chain_length).run("stdio")
+    build_server(ModelStore(policy), args.max_chain_length, args.sql_timeout).run("stdio")
     return 0
 
 

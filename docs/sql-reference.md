@@ -8,14 +8,15 @@ write or check SQL yourself.
 
 - One statement per query, and it must only read: `SELECT`, `WITH … SELECT`, and the schema pragmas such as
   `pragma_table_info('elements')`. Anything that writes or changes a setting is rejected.
-- A query is stopped after 5 seconds. Results are paged: 100 rows by default, at most 1,000 per page, with the total.
+- A query is stopped after 5 seconds, or the server's `--sql-timeout`. Results are paged: 100 rows by default, at
+  most 1,000 per page, with the total.
 - The database lives in memory, is rebuilt when the model file is saved again, and is never written to disk.
 - `NULL` means that a column does not apply or the model does not say; empty text is `''`.
 - A relationship's end can be an element or a relationship. Join ends to `concepts`, not `elements`, unless you mean
   to leave out relationships drawn onto relationships.
 - Derived relationships are only in `derived_relationships`, one row per chain. Use `SELECT DISTINCT type, source_id,
   target_id` for the relationships themselves. The first query that reads the table derives the whole model, within
-  the same 5 seconds.
+  the same time limit.
 
 ## Examples
 
