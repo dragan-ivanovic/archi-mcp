@@ -1,0 +1,145 @@
+Spec: SQL Database
+
+Purpose:
+  Let a client ask questions the other queries cannot answer, such as counts, groupings, and gaps, by running SQL
+    against a SQLite database built from a parsed model.
+
+Owns:
+  ./sql_database.py
+  /tests/test_sql_database.py
+
+Must:
+  The database is built in memory from a parsed model the first time a client queries that model with SQL. It is
+    rebuilt when the model is parsed again, so a query always sees the same version of the model as the other queries.
+  The database has these tables, with one row per item:
+    `elements`: id, type, name, documentation, specialization, placeholder, container, location
+    `relationships`: id, type, name, documentation, specialization, source_id, source_kind, target_id, target_kind,
+      access_type, influence_strength, directed, container, location
+    `views`: id, name, documentation, container, location
+    `view_members`: view_id, member_id, member_kind
+    `specializations`: name, concept_type
+    `properties`: owner_id, owner_kind, key, value, position
+  The database also has `concepts`: id, kind, type, name, with one row for every element and every relationship, so
+    that a relationship's ends can be joined whatever their kind.
+  Types use Archi's names. A specialization column holds the specialization's name; it identifies a specialization
+    together with the item's type. A kind column is `element` or `relationship`. Placeholder and directed are `1` or
+    `0`. Location is a JSON array of the sub-folder names below the container. Position is the order of a value among
+    the values of the same key on the same item, from `0`.
+  A column that does not apply, or that the model does not give, is `NULL`: specialization for an item without one;
+    access type for relationships other than access, and for an access relationship without an access type; influence
+    strength for relationships other than influence; directed for relationships other than association. Empty text,
+    such as the name of an unnamed junction or missing documentation, is the empty string, not `NULL`.
+  Ids, relationship ends, view members, property owners, and element types are indexed. No foreign keys are declared,
+    because a relationship's end can be an element or a relationship; the schema description says how tables join.
+  The database holds modeled relationships only. Derived relationships are not in it.
+  A client can get a description of the schema: every table, every column, and what each holds, including how the
+    tables join.
+  A client can run one SQL statement that only reads. The result gives the column names and the rows, paged like
+    other results.
+  A query that runs for more than 5 seconds is stopped and rejected.
+  A rejected query is answered with the reason, including SQLite's message when SQLite gives one.
+
+Must not:
+  Run a statement that writes, changes the schema, attaches a database, loads an extension, or changes a setting.
+  Run more than one statement per request.
+  Write the database, or any part of it, to a file.
+
+Depends on:
+  ./model.py
+  Python's standard `sqlite3` module
+
+Forbids:
+  The MCP SDK, `mcp`
+
+Tasks:
+  [ ] #1 Export the database to a file in a directory the server is configured to write to, and return only the
+    file's path and the number of rows in each table.
+
+Scenario: count of elements by type
+  Given two application components and one application service
+  When a client runs "SELECT type, count(*) FROM elements GROUP BY type ORDER BY type"
+  Then the rows are ("ApplicationComponent", 2) and ("ApplicationService", 1)
+
+Scenario: relationship ends joined to elements
+  Given an application component "Payments" serves an application service "Pay"
+  When a client joins `relationships` to `elements` on source_id and on target_id
+  Then the row gives "Payments", "ServingRelationship", and "Pay"
+
+Scenario: relationship ends of either kind
+  Given an association from a business object to a serving relationship
+  When a client joins `relationships` to `concepts` on source_id and on target_id
+  Then the row gives the business object's name and the kind "relationship" with the serving relationship's type
+
+Scenario: empty text is not NULL
+  Given a junction without a name
+  When a client asks for the elements whose name is the empty string
+  Then the junction is returned
+
+Scenario: elements in no view
+  Given two elements, and a view that shows only the first
+  When a client asks for the elements that are not a member of any view
+  Then only the second element is returned
+
+Scenario: repeated property key
+  Given an element with the property "owner" set to "Ana" and then to "Ben"
+  When a client asks for its properties
+  Then the rows are ("owner", "Ana", 0) and ("owner", "Ben", 1)
+
+Scenario: access relationship without an access type
+  Given an access relationship whose file gives no access type
+  When a client asks for its access_type
+  Then it is NULL
+
+Scenario: placeholder in SQL
+  Given an element named "*Payments"
+  When a client asks for its placeholder column
+  Then it is 1
+
+Scenario: derived relationships are not in the database
+  Given compositions from A to B and from B to C
+  When a client counts the rows of `relationships`
+  Then the count is 2
+
+Scenario: database follows the model file
+  Given a model has been queried with SQL
+  And an element is then added to the model file
+  When the model is queried with SQL again
+  Then the new element is in `elements`
+
+Scenario: writing statement rejected
+  Given a model with elements
+  When a client runs "DELETE FROM elements"
+  Then the query is rejected
+  And a later query still returns every element
+
+Scenario: attaching a database rejected
+  When a client runs "ATTACH DATABASE '/tmp/x.db' AS x"
+  Then the query is rejected
+  And no file is created
+
+Scenario: changing a setting rejected
+  When a client runs "PRAGMA query_only = 0"
+  Then the query is rejected
+
+Scenario: several statements rejected
+  When a client runs "SELECT 1; SELECT 2"
+  Then the query is rejected
+
+Scenario: query that runs too long
+  When a client runs a recursive query that never ends
+  Then the query is stopped and rejected after about 5 seconds
+
+Scenario: SQL error
+  When a client runs "SELECT nme FROM elements"
+  Then the query is rejected
+  And the reason names the column "nme"
+
+Scenario: paged SQL result
+  Given 150 elements
+  When a client runs "SELECT id FROM elements" without a limit
+  Then 100 rows are returned
+  And the total is 150
+
+Scenario: schema description
+  When a client asks for the schema description
+  Then it describes every table and every column of the database

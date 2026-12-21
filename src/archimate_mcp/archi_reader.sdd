@@ -24,6 +24,11 @@ Must not:
 Depends on:
   ./model.py
 
+Tasks:
+  [ ] #1 Read the properties of views, keep them on views in ./model.py, and make them available through `get_view`
+    and as `properties` rows with the owner kind `view` in ./sql_database.sdd. Archi lets views have properties, but
+    they are not read yet.
+
 Scenario: more than one specialization
   Given an element lists two profiles
   When a client asks for the element

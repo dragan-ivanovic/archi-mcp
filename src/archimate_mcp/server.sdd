@@ -24,6 +24,7 @@ Depends on:
   ./queries.py
   ./duplicates.py
   ./derivation.py
+  ./sql_database.py
   ./model_store.py
   ./path_policy.py
 
@@ -41,6 +42,8 @@ Exposes:
   `relationships_between`: the modeled and the derived relationships between two elements
   `relationships_of`: the modeled and the derived relationships that start or end at an element
   `derive_from_relationship`: the relationships derived from a modeled relationship
+  `describe_sql_schema`: the description of the SQL database's tables and columns
+  `query_sql`: the column names and rows of one read-only SQL query
 
 Accepts:
   `get_element`: the model and the id of an element
@@ -61,10 +64,15 @@ Accepts:
     `incoming`; an optional type filter; an optional maximum chain length; an optional limit and offset
   `derive_from_relationship`: the model and the id of a modeled relationship; an optional maximum chain length; an
     optional limit and offset
+  `describe_sql_schema`: nothing
+  `query_sql`: the model and one SQL statement; an optional limit and offset
 
 Tasks:
   [x] #1 Offer `probable_duplicates`, `relationships_between`, `relationships_of`, and `derive_from_relationship` once
     their analysis exists.
+  [ ] #2 Offer `describe_sql_schema` and `query_sql` once the SQL database exists.
+  [ ] #3 Add the command-line argument `--sql-timeout`, the number of seconds after which a SQL query is stopped,
+    `5` when not given, and use it in place of the fixed limit in ./sql_database.sdd.
 
 Scenario: invalid server limit
   When the server is started with `--max-chain-length 0`
