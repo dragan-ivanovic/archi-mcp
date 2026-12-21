@@ -8,6 +8,7 @@ Purpose:
     Exchange format, model modification, and an HTTP transport can be added later.
 
 Structure:
+  ./.github/workflows/ci.yml: Checks every push and pull request: tests and spec lint
   ./README.md: What the server offers, and how to install, run, and test it
   ./pyproject.toml: Project metadata and dependencies
   ./src/archimate_mcp: The server package, one module per local spec
@@ -15,6 +16,7 @@ Structure:
   ./tests/fixtures: Small synthetic model files shared by the tests
 
 Owns:
+  ./.github/workflows/ci.yml
   ./README.md
   ./pyproject.toml
   ./.gitignore
