@@ -1,0 +1,12 @@
+# Real ArchiMate models may hold confidential content: never commit them.
+# Tests use small synthetic fixtures under tests/ instead.
+/samples/*.archimate
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# macOS
+.DS_Store

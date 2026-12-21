@@ -1,0 +1,670 @@
+Spec: ArchiMate Model MCP
+
+Platform: Python 3.11/MCP
+
+Purpose:
+  Let an agent analyze ArchiMate models from Archi (`.archimate`) through an MCP server over stdio, read-only, running
+  as the user on the same host. Model access is kept independent of the file format and of the transport, so the Open
+  Exchange format, model modification, and an HTTP transport can be added later.
+
+Structure:
+  ./src: Project source files
+  ./tests: Project checks
+
+Owns:
+  ./src
+  ./tests
+
+Must:
+  ArchiMate 3.2 models are supported.
+  Each element and relationship is represented with its type and at most one specialization (an Archi profile). When a
+  file lists several profiles on one element or relationship, the first is used, the others are ignored, and a warning
+  is logged to stderr.
+  A specialization belongs to one element or relationship type, so equal specialization names on different types are
+  different specializations.
+  A client can get the specializations defined in a model: each with its name, the type it belongs to, and the number
+  of elements or relationships that have it, which may be `0`. Specializations are ordered by name, then by type.
+  Elements and relationships are identified by the id in the file, never by name. Several may share a name, including
+  across types, and none is merged or rejected for it. Ids are opaque strings with no assumed format.
+  Each element, relationship, and view has a name and documentation, either of which may be empty. An association also
+  records whether it is directed.
+  An element whose name, trimmed, starts with `*` is a placeholder: it does not stand for one specific individual. It is
+  returned with its name unchanged and flagged as a placeholder.
+  A client can get the probable duplicates in a model: groups of two or more non-placeholder elements of the same type
+  whose names are equal after normalization. Normalization applies Unicode NFKC, removes invisible format characters,
+  casefolds, removes a trailing `(copy)` or `(copy N)`, removes accents, and treats each run of non-alphanumeric
+  characters as one space. Duplicates are reported only on request, and ordinary queries do not warn about them.
+  The source and the target of a relationship are each an element or another relationship.
+  A client can get the relationships between two elements: the modeled relationships in either direction, and the
+  relationships that valid derivation rules yield from chains of modeled relationships. A client can also get the
+  relationships that valid derivation rules yield from a given modeled relationship: those whose chain includes it.
+  Derivation is bounded by a maximum chain length, counted in relationships, and never changes the model.
+  The server has a limit on the maximum chain length a request may give, set by the command-line argument
+  `--max-chain-length`, `5` when not given. A request whose maximum chain length is less than `1` or greater than the
+  limit is rejected. The server exits with a non-zero status when `--max-chain-length` is not a positive integer.
+  Structural relationships, from strongest to weakest, are composition, aggregation, assignment, and realization. A
+  chain is a sequence of one or more modeled relationships in which the source of each is the target of the previous
+  one. A chain has a loop when an element is the source of more than one of its relationships, an element is the
+  target of more than one of them, or the source of the first is the target of the last. No relationship is derived
+  from a chain with a loop. From a chain of two or more structural relationships, a structural relationship is derived
+  from the source of the first to the target of the last, with the weakest type in the chain. One derived relationship
+  is returned per chain. A derived structural relationship is returned only when no modeled or derived structural
+  relationship with the same source and target is stronger. This comparison covers every chain within the maximum
+  length, including chains that do not contain the relationship a client asks to derive from. Modeled relationships
+  are always returned as such.
+  Dependency relationships are serving, access, and influence. From a chain of one or more structural relationships
+  followed by one dependency relationship, a relationship of the dependency relationship's type is derived from the
+  source of the first to the target of the last. A derived dependency relationship keeps the specialization of the
+  dependency relationship it is derived from, and also its access type when it is an access relationship and its
+  influence strength when it is an influence relationship.
+  From a flow from X to Y and a chain of one or more structural relationships from A to X, a flow from A to Y is
+  derived. From a flow from X to Y and a chain of one or more structural relationships from B to Y, a flow from X to B
+  is derived. Both can apply to one flow, giving a flow from A to B. A derived flow keeps the specialization of the
+  flow it is derived from. In such a chain, the structural relationships from B to Y are read in reverse, from Y to B,
+  both for the order of the chain and for the rule on loops.
+  From a triggering from X to Y and a chain of one or more structural relationships from A to X, a triggering from A to
+  Y is derived. From a triggering from X to Y and a chain of one or more structural relationships from Y to B, a
+  triggering from X to B is derived. Both can apply to one triggering, giving a triggering from A to B. A derived
+  triggering keeps the specialization of the triggering it is derived from.
+  A derived relationship is marked as derived and has a type, a source, a target, and the ordered ids of the modeled
+  relationships in its chain. It has no id and no properties of its own. A derived structural relationship has no
+  specialization. Operations that list modeled relationships never return derived relationships. A derived
+  relationship is never returned when the model already has a relationship of the same type, with the same source and
+  target.
+  Each element, relationship, and view has a container, the level 1 folder it is in, and a location, the names of the
+  sub-folders below that folder, outermost first. The location is informational only and carries no meaning in the
+  model.
+  Each element and relationship carries its properties as a map from a key to a non-empty list of values. A value may
+  be an empty string, for a property that has a key and no value. All entries are kept, including repeated identical
+  key-value pairs. The order of properties, and of values under one key, is not significant. Operations that select
+  elements or relationships can filter them by property key, or by key and value. A filter matches when the key is
+  present and, if a value is given, one of its values equals it. Keys and values are compared exactly, with case.
+  Each model is parsed into an in-memory representation that does not depend on the file format or the transport.
+  Operations that return several elements, relationships, or views return a summary of each: its id, name, type, and
+  specialization, and for a relationship also the ids of its source and target. A view's summary is its id and name.
+  Operations that get one element, relationship, or view by id return its full record, with everything the model
+  represents for it. A request naming an id that the model does not have is rejected. Derived relationships are always
+  returned in full.
+  Operations that find elements, relationships, or views take optional filters, and return an item only when it
+  matches every filter given. A name filter matches when the item's name, casefolded, contains the filter text,
+  casefolded. A type filter gives one or more types and matches any of them. A specialization filter matches the
+  specialization name exactly, on any type unless a type filter is also given. A container filter matches the container
+  exactly. A location filter matches when the item's location starts with the given sub-folder names. A placeholder
+  filter matches elements that are, or are not, placeholders. A source or target filter matches relationships whose
+  source or target has the given id, and a connected-to filter matches relationships whose source or target has it.
+  Every operation that returns several items returns at most a limit of them, starting at an offset, and reports how
+  many match in total. The limit is `100` when not given. A request whose limit is less than `1` or greater than `1000`,
+  or whose offset is less than `0`, is rejected. Items are returned in a stable order: by name, then by id. Derived
+  relationships come after modeled ones, ordered by the ids in their chains, and groups of probable duplicates are
+  ordered by their normalized name.
+  A view is represented by the elements and relationships that appear in it. A client can get the elements and
+  relationships in a view, and the views in which an element or relationship appears. Notes, groups, diagram layout, and
+  styling are not represented. An element nested inside a group or another element still appears in the view.
+  The model file is the only source of truth. Any stored or cached copy of a model is derived from it and can be
+  discarded and rebuilt.
+  Before answering a request, the model file's modification time is compared with the modification time of the last
+  parse. The model is parsed again when it differs. When it is the same, the content hash is compared with the hash of
+  the last parse, and the model is parsed again when that differs. A query sees one complete version of a model, never
+  a partly reparsed one.
+  Every request names the model it queries. No model selection is kept between requests.
+  A model is identified by its absolute file path, as given in the request. A relative path is rejected. Models with
+  the same file name in different directories are distinct models.
+  A request can reach a file only when its path, with symlinks and `..` segments resolved, lies inside one of the
+  configured allowed directories. The comparison is by whole path components, so the allowed directory `/models` does
+  not allow `/models-private`.
+  The allowed directories are given by a repeatable command-line argument, `--allowed-dir`. A relative path is resolved
+  against the working directory at startup, and each allowed directory is logged to stderr in its resolved absolute
+  form. The server exits with a non-zero status when none is given or when one cannot be resolved to an existing
+  directory.
+  Only a file with the extension `.archimate` is accepted as a model. A request naming another extension is rejected
+  before the file is read.
+
+Must not:
+  Change a model file or a parsed model.
+  Resolve external entities or DTDs while parsing a model file.
+  Derive relationships by any rule other than the structural, dependency, flow, and triggering rules. Association and
+  specialization relationships, relationships that connect to relationships, and junctions take no part in a chain.
+
+Depends on:
+  The official MCP Python SDK, `mcp`, major version 2
+
+Exposes:
+  `get_element`: the full record of one element
+  `get_relationship`: the full record of one modeled relationship
+  `get_view`: the full record of one view
+  `find_elements`: summaries of the elements that match filters
+  `find_relationships`: summaries of the modeled relationships that match filters
+  `find_views`: summaries of the views that match filters
+  `list_specializations`: the specializations defined in the model
+  `probable_duplicates`: the groups of probable duplicate elements
+  `view_contents`: summaries of the elements and relationships in a view
+  `views_containing`: summaries of the views in which an element or relationship appears
+  `relationships_between`: the modeled and the derived relationships between two elements
+  `derive_from_relationship`: the relationships derived from a modeled relationship
+
+Accepts:
+  `get_element`: the model and the id of an element
+  `get_relationship`: the model and the id of a modeled relationship
+  `get_view`: the model and the id of a view
+  `find_elements`: the model; optional name, type, specialization, container, location, placeholder, and property
+    filters; an optional limit and offset
+  `find_relationships`: the model; optional name, type, specialization, container, location, property, source, target,
+    and connected-to filters; an optional limit and offset
+  `find_views`: the model; optional name, container, and location filters; an optional limit and offset
+  `list_specializations`: the model; an optional type filter; an optional limit and offset
+  `probable_duplicates`: the model; an optional limit and offset
+  `view_contents`: the model and the id of a view; an optional limit and offset
+  `views_containing`: the model and the id of an element or relationship; an optional limit and offset
+  `relationships_between`: the model, the ids of two elements, and a maximum chain length; an optional limit and offset
+  `derive_from_relationship`: the model, the id of a modeled relationship, and a maximum chain length; an optional
+    limit and offset
+
+Tasks:
+  [x] #2 Decide the filters of `find_elements`, `find_relationships`, and `find_views`: type, specialization,
+    container, location, placeholder, property, how names are matched, source and target, and the size of results.
+  [x] #4 Choose the MCP library.
+
+Done when:
+  All scenarios have tests.
+
+Scenario: model files stay unchanged
+  Given a model file is loaded
+  When any query is run
+  Then the model file is byte-identical afterwards
+
+Scenario: specialized and vanilla elements
+  Given a model has an application service with the specialization "Integration Service"
+  And another application service with no specialization
+  When a client asks for the application services
+  Then the first is returned with the specialization "Integration Service"
+  And the second is returned with no specialization
+
+Scenario: more than one specialization
+  Given an element lists two profiles
+  When a client asks for the element
+  Then the element is returned with the first profile only
+  And a warning is logged to stderr
+
+Scenario: unused specialization
+  Given a model defines the specialization "Hosting" for serving relationships
+  And no relationship has it
+  When a client lists the specializations
+  Then "Hosting" is returned for the serving relationship type with the count 0
+
+Scenario: same specialization name on two types
+  Given a model defines the specialization "Core" for application services and for application components
+  When a client lists the specializations
+  Then "Core" is returned twice, once for each type
+
+Scenario: elements with the same name
+  Given an application component and an application service have the same name
+  When a client asks for the elements by name
+  Then both are returned as distinct elements with their own ids
+  And no warning or error is raised
+
+Scenario: placeholder element
+  Given an element is named "*Backend Service"
+  When a client asks for the element
+  Then it is returned with the name "*Backend Service"
+  And it is flagged as a placeholder
+
+Scenario: duplicates are reported only on request
+  Given two application services are both named "EU Sign"
+  When a client asks for the elements by name
+  Then both are returned
+  And no warning or error is raised
+
+Scenario: probable duplicates of the same type
+  Given two application services are named "EU Sign" and "eu  sign"
+  When a client asks for the probable duplicates
+  Then the two are returned as one group
+
+Scenario: duplicate created by copy and paste
+  Given two application interfaces are named "LSEG SFTP" and "LSEG SFTP (copy)"
+  When a client asks for the probable duplicates
+  Then the two are returned as one group
+
+Scenario: same name on different types
+  Given an application component and an application service have the same name
+  When a client asks for the probable duplicates
+  Then they are not returned
+
+Scenario: placeholders are not duplicates
+  Given two application interfaces are named "*LSEG API" and "*LSEG API (copy)"
+  When a client asks for the probable duplicates
+  Then they are not returned
+
+Scenario: relationship targeting a relationship
+  Given an association whose target is another relationship
+  When a client asks for the association
+  Then its target is that relationship
+
+Scenario: container and location
+  Given an element is in the folder "Application", sub-folder "B&T", sub-folder "Imported"
+  When a client asks for the element
+  Then its container is "Application"
+  And its location is "B&T", "Imported"
+
+Scenario: view in a sub-folder
+  Given a view is in the folder "Views", sub-folder "Infra"
+  When a client asks for the view
+  Then its container is "Views"
+  And its location is "Infra"
+
+Scenario: relationship drawn on a relationship
+  Given a view draws an association from an element to another relationship
+  When a client asks for the relationships in the view
+  Then both the association and the other relationship are returned
+
+Scenario: properties of an element
+  Given an element has the properties `VC` = `Lending` and `Source` = `PD_Export`
+  When a client asks for the element
+  Then both properties are returned with their keys and values
+
+Scenario: filter by property key and value
+  Given two elements have the property `VC`, with the values `Lending` and `ITBase`
+  When a client filters elements by `VC` = `Lending`
+  Then only the element with the value `Lending` is returned
+
+Scenario: filter by property key only
+  Given one element has the property `to-be-native` and another has no such property
+  When a client filters elements by the key `to-be-native`
+  Then only the first element is returned
+
+Scenario: property values are compared with case
+  Given an element has the property `VC` = `Lending`
+  When a client filters elements by `VC` = `lending`
+  Then the element is not returned
+
+Scenario: repeated property key
+  Given an element has two properties with the key `stereotype`, with the values `abstract` and `virtual`
+  When a client asks for the element
+  Then the key `stereotype` is returned with both values
+  And filtering by `stereotype` = `virtual` matches the element
+
+Scenario: identical key-value pair repeated
+  Given an element has the property `stereotype` = `virtual` twice
+  When a client asks for the element
+  Then the key `stereotype` is returned with the value `virtual` twice
+
+Scenario: property without a value
+  Given an element has a property with the key `card` and no value
+  When a client asks for the element
+  Then the key `card` is returned with a list holding one empty string
+
+Scenario: documentation of an element
+  Given an element has documentation
+  When a client asks for the element
+  Then its documentation is returned
+
+Scenario: named relationship
+  Given a relationship is named "reads contracts"
+  When a client asks for the relationship
+  Then it is returned with the name "reads contracts"
+
+Scenario: directed and undirected associations
+  Given a directed association and an undirected association
+  When a client asks for each of them
+  Then the first is returned as directed
+  And the second is returned as undirected
+
+Scenario: search results are summaries
+  Given an application service has properties and documentation
+  When a client asks for the application services
+  Then the service is returned with its id, name, type, and specialization
+  And its properties and documentation are not returned
+
+Scenario: unknown id
+  Given a model has no element with the id `id-missing`
+  When a client asks for the element with the id `id-missing`
+  Then the request is rejected
+
+Scenario: name filter matches part of a name
+  Given an element is named "EU Sign Gateway"
+  When a client finds elements by the name "sign"
+  Then the element is returned
+
+Scenario: type filter with several types
+  Given an application service, an application component, and a data object
+  When a client finds elements of the types application service and application component
+  Then the application service and the application component are returned
+  And the data object is not returned
+
+Scenario: specialization filter on any type
+  Given an application service and an application component both have the specialization "Core"
+  When a client finds elements with the specialization "Core"
+  Then both are returned
+  And when the type application service is also given, only the application service is returned
+
+Scenario: container filter
+  Given one element is in the folder "Application" and another in the folder "Business"
+  When a client finds elements in the container "Application"
+  Then only the first is returned
+
+Scenario: location filter matches a sub-folder and below
+  Given elements in the folder "Application" at the locations "B&T", "B&T" then "Imported", and "Other"
+  When a client finds elements at the location "B&T"
+  Then the elements at "B&T" and at "B&T" then "Imported" are returned
+  And the element at "Other" is not returned
+
+Scenario: placeholder filter
+  Given elements named "*Backend Service" and "Backend Service"
+  When a client finds elements that are placeholders
+  Then only "*Backend Service" is returned
+
+Scenario: filters combine
+  Given an application service and an application component both have the property `VC` = `Lending`
+  When a client finds application services with the property `VC` = `Lending`
+  Then only the application service is returned
+
+Scenario: relationships by source and by connected element
+  Given a serving from A to B and a flow from C to A
+  When a client finds relationships with the source A
+  Then only the serving is returned
+  And finding relationships connected to A returns both
+
+Scenario: views by name
+  Given views named "Signing landscape" and "Network overview"
+  When a client finds views by the name "landscape"
+  Then only "Signing landscape" is returned
+
+Scenario: default limit
+  Given a model has 150 application services
+  When a client finds application services without a limit
+  Then 100 are returned
+  And the total is reported as 150
+
+Scenario: next page
+  Given a model has 150 application services
+  When a client finds application services with the offset 100
+  Then the remaining 50 are returned
+  And none of them was in the first 100
+
+Scenario: limit above the maximum
+  When a client finds elements with the limit 1001
+  Then the request is rejected
+
+Scenario: modeled relationships between two elements
+  Given a flow relationship from element A to element B and another from B to A
+  When a client asks for the relationships between A and B
+  Then both are returned with their ids
+  And neither is marked as derived
+
+Scenario: derived relationship between two elements
+  Given a composition from A to B and a composition from B to C
+  When a client asks for the relationships between A and C
+  Then a composition from A to C is returned
+  And it is marked as derived, with the ids of the two compositions in order
+
+Scenario: derived relationships are not listed with modeled ones
+  Given a composition from A to B and a composition from B to C
+  When a client lists the modeled relationships
+  Then only the two compositions are returned
+
+Scenario: derivation starting from a relationship
+  Given a composition from A to B and a composition from B to C
+  When a client asks what can be derived from the composition from A to B
+  Then a derived composition from A to C is returned
+
+Scenario: derived relationship that already exists in the model
+  Given compositions from A to B and from B to C, and a modeled composition from A to C
+  When a client asks for the relationships between A and C
+  Then the modeled composition from A to C is returned
+  And no derived composition from A to C is returned
+
+Scenario: derivation from a relationship skips existing relationships
+  Given compositions from A to B and from B to C, and a modeled composition from A to C
+  When a client asks what can be derived from the composition from A to B
+  Then no derived composition from A to C is returned
+
+Scenario: existing relationship of another type
+  Given compositions from A to B and from B to C, and a modeled association from A to C
+  When a client asks for the relationships between A and C
+  Then the association is returned as modeled
+  And a derived composition from A to C is also returned
+
+Scenario: weakest type in the chain
+  Given an aggregation from A to B and an assignment from B to C
+  When a client asks for the relationships between A and C
+  Then a derived assignment from A to C is returned
+
+Scenario: chain that revisits an element
+  Given compositions from A to B, from B to C, from C to B, and from B to D
+  When a client asks for the relationships between A and D
+  Then one derived composition from A to D is returned
+  And its chain is the compositions from A to B and from B to D
+
+Scenario: closed chain
+  Given compositions from A to B and from B to A
+  When a client asks what can be derived from the composition from A to B
+  Then no derived relationship is returned
+
+Scenario: several chains to the same pair
+  Given compositions from A to B and B to D, and from A to C and C to D
+  When a client asks for the relationships between A and D
+  Then two derived compositions from A to D are returned, one per chain
+
+Scenario: strongest type wins
+  Given compositions from A to B and from B to D
+  And an aggregation from A to C and a composition from C to D
+  When a client asks for the relationships between A and D
+  Then a derived composition from A to D is returned
+  And no derived aggregation from A to D is returned
+
+Scenario: modeled relationship stronger than a derived one
+  Given aggregations from A to B and from B to C, and a modeled composition from A to C
+  When a client asks for the relationships between A and C
+  Then the modeled composition from A to C is returned
+  And no derived aggregation from A to C is returned
+
+Scenario: modeled relationship weaker than a derived one
+  Given compositions from A to B and from B to C, and a modeled aggregation from A to C
+  When a client asks for the relationships between A and C
+  Then the modeled aggregation from A to C is returned
+  And a derived composition from A to C is also returned
+
+Scenario: stronger chain that does not contain the given relationship
+  Given an aggregation from A to B and a composition from B to C
+  And compositions from A to D and from D to C
+  When a client asks what can be derived from the aggregation from A to B
+  Then no derived aggregation from A to C is returned
+
+Scenario: dependency through a structural relationship
+  Given a serving from A to B and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived serving from C to B is returned
+  And its chain is the composition from C to A followed by the serving from A to B
+
+Scenario: dependency through a structural chain
+  Given a serving from A to B, an aggregation from C to A, and an assignment from D to C
+  When a client asks for the relationships between D and B
+  Then a derived serving from D to B is returned
+
+Scenario: access type of a derived access relationship
+  Given a read access from A to B and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived access from C to B is returned
+  And its access type is read
+
+Scenario: influence strength of a derived influence relationship
+  Given an influence from A to B and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived influence from C to B is returned
+  And its influence strength is that of the influence from A to B
+
+Scenario: specialization of a derived dependency relationship
+  Given a serving from A to B with the specialization "Hosting" and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived serving from C to B is returned
+  And its specialization is "Hosting"
+
+Scenario: derived structural relationship has no specialization
+  Given a composition from A to B with a specialization and a composition from B to C
+  When a client asks for the relationships between A and C
+  Then a derived composition from A to C is returned
+  And it has no specialization
+
+Scenario: flow derived through a structural relationship at its source
+  Given a flow from X to Y and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived flow from A to Y is returned
+  And its chain is the composition from A to X followed by the flow from X to Y
+
+Scenario: flow derived through a structural relationship at its target
+  Given a flow from X to Y and a composition from B to Y
+  When a client asks for the relationships between X and B
+  Then a derived flow from X to B is returned
+  And its chain is the flow from X to Y followed by the composition from B to Y
+
+Scenario: flow derived through structural relationships at both ends
+  Given a flow from X to Y, a composition from A to X, and a composition from B to Y
+  When a client asks for the relationships between A and B
+  Then a derived flow from A to B is returned
+
+Scenario: specialization of a derived flow
+  Given a flow from X to Y with the specialization "MQ" and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived flow from A to Y is returned
+  And its specialization is "MQ"
+
+Scenario: triggering derived through a structural relationship at its source
+  Given a triggering from X to Y and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived triggering from A to Y is returned
+  And its chain is the composition from A to X followed by the triggering from X to Y
+
+Scenario: triggering derived through a structural relationship at its target
+  Given a triggering from X to Y and a composition from Y to B
+  When a client asks for the relationships between X and B
+  Then a derived triggering from X to B is returned
+  And its chain is the triggering from X to Y followed by the composition from Y to B
+
+Scenario: triggering derived through structural relationships at both ends
+  Given a triggering from X to Y, a composition from A to X, and a composition from Y to B
+  When a client asks for the relationships between A and B
+  Then a derived triggering from A to B is returned
+
+Scenario: specialization of a derived triggering
+  Given a triggering from X to Y with the specialization "API Call" and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived triggering from A to Y is returned
+  And its specialization is "API Call"
+
+Scenario: chain longer than the maximum
+  Given compositions from A to B, B to C, and C to D
+  And the maximum chain length is 2
+  When a client asks for the relationships between A and D
+  Then no derived relationship is returned
+
+Scenario: maximum chain length above the server limit
+  Given the server is started with `--max-chain-length 4`
+  When a client asks for the relationships between two elements with a maximum chain length of 5
+  Then the request is rejected
+
+Scenario: invalid server limit
+  When the server is started with `--max-chain-length 0`
+  Then the server exits with a non-zero status
+
+Scenario: element in several views
+  Given an element appears in two views
+  When a client asks in which views the element appears
+  Then both views are returned
+
+Scenario: element nested in a group
+  Given a view contains a group
+  And an element is drawn inside the group
+  When a client asks for the elements in the view
+  Then the element is returned
+  And the group is not returned
+
+Scenario: model file changed on disk
+  Given a model has been queried
+  And the model file is then changed
+  When the model is queried again
+  Then the result reflects the changed file
+
+Scenario: model file changed with the same modification time
+  Given a model has been queried
+  And the model file content is changed and its modification time is restored
+  When the model is queried again
+  Then the result reflects the changed file
+
+Scenario: model file unchanged on disk
+  Given a model has been queried
+  And the model file has the same modification time and the same content hash
+  When the model is queried again
+  Then the model is not parsed again
+
+Scenario: separate models
+  Given two clients send requests naming different models
+  When one client queries its model
+  Then the result contains nothing from the other model
+
+Scenario: same file name in different directories
+  Given two models with the same file name in different allowed directories
+  When a client queries one of them by its absolute path
+  Then the result contains nothing from the other model
+
+Scenario: request without a model
+  Given an earlier request from the same client named a model
+  When the client sends a query that names no model
+  Then the request is rejected
+
+Scenario: relative path
+  Given a request names a model by a relative path
+  When the request is processed
+  Then the request is rejected
+
+Scenario: path outside the allowed directories
+  Given a request names a path that resolves outside every allowed directory
+  When the request is processed
+  Then the request is rejected
+  And no file outside the allowed directories is read
+
+Scenario: several allowed directories
+  Given the server is started with `--allowed-dir /a --allowed-dir /b`
+  When requests name a model in `/a` and a model in `/b`
+  Then both models are served
+
+Scenario: no allowed directory
+  Given the server is started without `--allowed-dir`
+  Then the server exits with a non-zero status
+
+Scenario: relative allowed directory
+  Given the working directory is `/work` and `/work/models` exists
+  When the server is started with `--allowed-dir models`
+  Then `/work/models` is the allowed directory
+  And `/work/models` is logged to stderr
+
+Scenario: allowed directory that cannot be resolved
+  Given `/work/missing` does not exist
+  When the server is started with `--allowed-dir /work/missing`
+  Then the server exits with a non-zero status
+
+Scenario: file with another extension
+  Given a file named "notes.txt" is inside an allowed directory
+  When a request names it as a model
+  Then the request is rejected
+  And the file is not read
+
+Scenario: directory whose name starts like an allowed directory
+  Given `/models` is an allowed directory
+  When a request names a model in `/models-private`
+  Then the request is rejected
+
+Scenario: symlink leaving the allowed directories
+  Given a symlink inside an allowed directory points to a model outside every allowed directory
+  When a request names the symlink
+  Then the request is rejected
+
+Scenario: external entity in a model file
+  Given a model file declares an external entity that points to a file outside every allowed directory
+  When a client queries the model
+  Then the request is rejected
+  And the file the entity points to is not read
+
+Scenario: expanding entities in a model file
+  Given a model file declares nested entities that expand to a very large text
+  When a client queries the model
+  Then the request is rejected
+  And the server still answers requests for other models
