@@ -14,6 +14,8 @@ All notable changes to this project are recorded here. The format follows
   The skill says when to use SQL and when to use the other tools.
 - Derived relationships in SQL: a `derived_relationships` table with one row per chain, computed by the same
   derivation rules for the whole model the first time a query reads it, with the server's maximum chain length.
+- Documentation for users: a user guide, a plain-words guide to derivation, and a SQL reference whose tables are
+  generated from the server's schema description and whose example queries are tested.
 
 ## [0.2.0] - 2026-12-21
 

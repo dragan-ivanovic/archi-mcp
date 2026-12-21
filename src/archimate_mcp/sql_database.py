@@ -55,7 +55,7 @@ def _c(name: str, sql_type: str, description: str) -> Column:
 
 _FOLDER = (
     _c("container", "TEXT", "Name of the top-level folder."),
-    _c("location", "TEXT", 'JSON array of the sub-folder names below the container, such as ["Lending", "Core"]; '
+    _c("location", "TEXT", 'JSON array of the sub-folder names below the container, such as ["Sales", "Core"]; '
                            "search it with json_each."),
 )
 
@@ -171,6 +171,24 @@ def describe_schema() -> dict[str, Any]:
             "relationships, derived ones only in derived_relationships.",
         ],
     }
+
+
+def schema_markdown() -> str:
+    """The schema description as Markdown, for docs/sql-reference.md."""
+    described = describe_schema()
+    lines: list[str] = []
+    for table in described["tables"]:
+        lines += [f"### `{table['name']}`", "", table["description"], "", "| Column | Type | Holds |",
+                  "| --- | --- | --- |"]
+        lines += [f"| `{c['name']}` | {c['type']} | {_cell(c['description'])} |" for c in table["columns"]]
+        lines.append("")
+    lines += ["### Joins", ""] + [f"- {j}" for j in described["joins"]]
+    lines += ["", "### Notes", ""] + [f"- {n}" for n in described["notes"]]
+    return "\n".join(lines) + "\n"
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|")
 
 
 def _ddl() -> str:

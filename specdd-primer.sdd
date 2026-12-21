@@ -10,6 +10,7 @@ Purpose:
 Structure:
   ./.github/workflows/ci.yml: Checks every push and pull request: tests and spec lint
   ./CHANGELOG.md: Notable changes in each release
+  ./docs: Guides for the people who use the server: user guide, derivation, SQL reference
   ./README.md: What the server offers, and how to install, run, and test it
   ./pyproject.toml: Project metadata and dependencies
   ./skills/archimate-mcp: Agent skill that explains how to answer model questions with the server's tools
@@ -20,11 +21,13 @@ Structure:
 Owns:
   ./.github/workflows/ci.yml
   ./CHANGELOG.md
+  ./docs
   ./README.md
   ./pyproject.toml
   ./.gitignore
   ./skills
   ./tests/conftest.py
+  ./tests/test_docs.py
   ./tests/fixtures
 
 Must:
@@ -40,6 +43,15 @@ Tasks:
 
 Done when:
   All scenarios in this spec and in its child specs have tests.
+
+Scenario: SQL reference matches the database
+  Given the SQL reference in ./docs/sql-reference.md
+  Then its table descriptions are the server's schema description
+
+Scenario: SQL examples run
+  Given the example queries in ./docs/sql-reference.md
+  When each is run with `query_sql` against a small model
+  Then none is rejected
 
 Scenario: model files stay unchanged
   Given a model file is loaded

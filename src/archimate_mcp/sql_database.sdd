@@ -46,6 +46,7 @@ Must:
     do not read it are not affected.
   A client can get a description of the schema: every table, every column, and what each holds, including how the
     tables join.
+  The same description can be given as Markdown, for the documentation.
   A client can run one SQL statement that only reads. The result gives the column names and the rows, paged like
     other results.
   A query that runs for more than 5 seconds is stopped and rejected.
