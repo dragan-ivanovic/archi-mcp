@@ -18,6 +18,8 @@ Must:
     derivation rules yield from chains of modeled relationships, that have the element as their source, or as their
     target when the incoming direction is asked for. A type filter applies to the relationships returned, not to the
     relationships in their chains. Every relationship returned is marked as derived or not.
+  A client can get every relationship derived in a model: the same as the outgoing derived relationships of every
+    element, together. A client can stop this when it takes too long, and then gets no relationships.
   Derivation is bounded by a maximum chain length, counted in relationships.
   Structural relationships, from strongest to weakest, are composition, aggregation, assignment, and realization.
   A chain is a sequence of one or more modeled relationships in which the source of each is the target of the previous
@@ -264,6 +266,16 @@ Scenario: flows are not combined
   Given a flow from A to B and a flow from B to C
   When a client asks for the relationships between A and C
   Then no derived relationship is returned
+
+Scenario: every derived relationship in a model
+  Given compositions from A to B and from B to C, and a serving from C to D
+  When a client asks for every relationship derived in the model
+  Then derived relationships are returned from A to C, from A to D, and from B to D
+
+Scenario: deriving a whole model stopped
+  Given a model with derived relationships
+  When a client asks for every relationship derived in the model and stops it at once
+  Then the request ends as stopped, and no relationship is returned
 
 Scenario: chain longer than the maximum
   Given compositions from A to B, B to C, and C to D
