@@ -100,3 +100,8 @@ uv pip install -e . "pytest>=8"
 
 The project is specified with [SpecDD](https://specdd.ai): every module has an `.sdd` spec next to it, and every
 scenario in a spec has a test. Run `specdd lint .` to check the specs.
+
+## Authorship
+
+The specs and the code were written together with [Claude Code](https://claude.com/claude-code), Anthropic's coding
+agent.
