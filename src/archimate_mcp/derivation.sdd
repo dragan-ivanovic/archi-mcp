@@ -14,6 +14,10 @@ Must:
     other. Every relationship returned is marked as derived or not.
   A client can also get the relationships that valid derivation rules yield from a given modeled relationship: those
     whose chain includes it.
+  A client can get the relationships of an element: the modeled relationships and the relationships that valid
+    derivation rules yield from chains of modeled relationships, that have the element as their source, or as their
+    target when the incoming direction is asked for. A type filter applies to the relationships returned, not to the
+    relationships in their chains. Every relationship returned is marked as derived or not.
   Derivation is bounded by a maximum chain length, counted in relationships.
   Structural relationships, from strongest to weakest, are composition, aggregation, assignment, and realization.
   A chain is a sequence of one or more modeled relationships in which the source of each is the target of the previous
@@ -229,3 +233,21 @@ Scenario: one derived dependency relationship per chain
   Given a serving from A to B, a composition from C to A, and compositions from C to D and from D to A
   When a client asks for the relationships between C and B
   Then two derived servings from C to B are returned, one per chain
+
+Scenario: structural children and what they serve
+  Given a composition from X to C, a composition from C to D, a serving from C to Z, and a serving from X to W
+  When a client asks for the outgoing composition and serving relationships of X
+  Then the modeled composition from X to C and the modeled serving from X to W are returned
+  And a derived composition from X to D and a derived serving from X to Z are returned
+
+Scenario: incoming relationships of an element
+  Given a composition from P to Q and a serving from Q to X
+  When a client asks for the incoming relationships of X
+  Then the modeled serving from Q to X is returned
+  And a derived serving from P to X is returned
+
+Scenario: type filter applies to the relationships returned
+  Given a composition from X to C and a serving from C to Z
+  When a client asks for the outgoing serving relationships of X
+  Then a derived serving from X to Z is returned, with the composition and the serving as its chain
+  And the composition from X to C is not returned
