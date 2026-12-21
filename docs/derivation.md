@@ -5,7 +5,31 @@ business process, then the component serves the process too, even if nobody drew
 *derivation*. The server derives relationships by the rules below, which follow the ArchiMate 3.2 specification, and
 returns each one with the chain of drawn (modeled) relationships it comes from, so you can check it.
 
-In the examples, `A ◆→ B` means "A is composed of B", and other arrows are named.
+## ArchiMate relationships
+
+Derivation works with three groups of ArchiMate relationships.
+
+**Structural relationships**, listed from strongest to weakest:
+
+1. Composition: A consists of B, and B cannot exist without A.
+2. Aggregation: A groups B, and B can also exist on its own.
+3. Assignment: A is allocated to perform or hold B, such as an actor to a role or a component to a function.
+4. Realization: A brings B about in practice, such as a component realizing a service.
+
+**Dependency relationships:**
+
+- Serving: A provides its functionality to B.
+- Access: A reads or writes the data or object B.
+- Influence: A affects B, possibly with a strength such as `+` or `--`.
+
+**Dynamic relationships:**
+
+- Triggering: A causes B to start.
+- Flow: something, such as information or goods, passes from A to B.
+
+**Specialization and association** are ArchiMate relationships too, but they are not covered by the derivation
+rules: a specialization says that one concept is a kind of another, and an association records an unspecified
+link. Neither takes part in a chain, and nothing is derived from them.
 
 ## Chains
 
@@ -14,21 +38,23 @@ visits an element twice, and never ends where it started. The server follows cha
 relationships unless whoever runs the server sets `--max-chain-length` differently. Longer chains are not searched,
 so a relationship that would need one is not found.
 
-Association and specialization relationships, junctions, and relationships drawn onto other relationships never take
-part in a chain.
+Besides specialization and association, junctions and relationships drawn onto other relationships never take part
+in a chain either.
 
 ## The rules
 
-**Structural.** Composition, aggregation, assignment, and realization, from strongest to weakest. Two or more in a
-row give a relationship of the weakest type in the chain:
+In the examples, `A ◆→ B` means "A is composed of B", and other arrows are named.
+
+**Structural.** Two or more structural relationships in a row give a relationship of the weakest type in the
+chain:
 
 - `A ◆→ B ◆→ C` gives "A is composed of C".
 - `A ◆→ B`, then `B realizes C`, gives "A realizes C".
 
 When several chains connect the same two elements, only the strongest result is kept.
 
-**Dependency.** Serving, access, and influence. One or more structural relationships followed by one dependency give
-that dependency from the start of the chain:
+**Dependency.** One or more structural relationships followed by one dependency relationship give that dependency
+from the start of the chain:
 
 - `A ◆→ B`, then `B serves P`, gives "A serves P".
 - `A ◆→ B`, then `B reads D`, gives "A reads D". The access type, the influence strength, and the specialization come
