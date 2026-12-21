@@ -83,6 +83,58 @@ WHERE d.rowid = (SELECT min(rowid) FROM derived_relationships)
 ORDER BY step;
 ```
 
+What depends on an element or its parts, directly or indirectly. To find what the element depends on instead, swap
+`from_id` and `to_id` where the comment says so:
+
+```sql
+WITH RECURSIVE
+links AS (
+  SELECT type, source_id, target_id, access_type, 0 AS derived FROM relationships
+  WHERE source_kind = 'element' AND target_kind = 'element'
+  UNION
+  SELECT type, source_id, target_id, access_type, 1 FROM derived_relationships
+),
+depends AS (  -- one row per "dependent depends on dependency"
+  SELECT target_id AS dependent, source_id AS dependency, type, derived FROM links
+  WHERE type IN ('ServingRelationship', 'RealizationRelationship', 'AssignmentRelationship',
+                 'TriggeringRelationship', 'FlowRelationship', 'InfluenceRelationship')
+     OR (type = 'AccessRelationship' AND access_type IN ('write', 'read_write'))
+  UNION
+  SELECT source_id, target_id, type, derived FROM links
+  WHERE type IN ('CompositionRelationship', 'AggregationRelationship')
+     OR (type = 'AccessRelationship' AND access_type IN ('read', 'read_write'))
+),
+steps AS MATERIALIZED (  -- for "what does X depend on", swap from_id and to_id in the next line
+  SELECT dependency AS from_id, dependent AS to_id, type, derived FROM depends
+),
+start(id) AS (  -- X and its parts
+  SELECT id FROM elements WHERE name = 'Payments Hub'
+  UNION
+  SELECT l.target_id FROM start JOIN links l ON l.source_id = start.id
+  WHERE l.type IN ('CompositionRelationship', 'AggregationRelationship')
+),
+reached(id, distance) AS (
+  SELECT id, 0 FROM start
+  UNION
+  SELECT s.to_id, r.distance + 1 FROM reached r JOIN steps s ON s.from_id = r.id
+  WHERE r.distance < 10
+),
+nearest AS MATERIALIZED (SELECT id, min(distance) AS distance FROM reached GROUP BY id)
+SELECT n.distance, e.type, e.name, e.id, v.name AS via, v.id AS via_id, s.type AS link, min(s.derived) AS derived
+FROM nearest n
+JOIN steps s ON s.to_id = n.id
+JOIN nearest p ON p.id = s.from_id AND p.distance = n.distance - 1
+JOIN elements e ON e.id = n.id
+JOIN elements v ON v.id = p.id
+GROUP BY n.id
+ORDER BY n.distance, e.type, e.name;
+```
+
+Each element is listed once, at its shortest distance, up to 10 steps away; `via` is the element one step closer. A
+result at distance 2 or more may be affected, but does not have to be. Associations, and access relationships that do
+not say read or write, are not followed. The [agent skill](../skills/archimate-mcp/SKILL.md) explains how each
+relationship type is read.
+
 Elements in a sub-folder, at any depth below it:
 
 ```sql
@@ -151,7 +203,7 @@ One row per element, placeholders and junctions included.
 
 ### `relationships`
 
-One row per modeled relationship. Derived relationships are not in the database.
+One row per modeled relationship. Derived relationships are in derived_relationships.
 
 | Column | Type | Holds |
 | --- | --- | --- |

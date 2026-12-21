@@ -57,6 +57,82 @@ def test_sql_examples_run(example):
     assert page["columns"]
 
 
+DEPENDENCY_QUERY = next(example for example in EXAMPLES if "depends AS" in example)
+FORWARD = "SELECT dependency AS from_id, dependent AS to_id"
+REVERSED = "SELECT dependent AS from_id, dependency AS to_id"
+
+
+def dependency_model(*relationships):
+    """Elements named by their ids, connected by (type, source, target) or (type, source, target, access type)."""
+    ids = dict.fromkeys(end for _, *ends in relationships for end in ends[:2])
+    return Model.build(
+        elements=[Element(id=i, type="ApplicationComponent", name="Payments Hub" if i == "X" else i) for i in ids],
+        relationships=[
+            Relationship(id=f"r{n}", type=f"{kind}Relationship", source=source, target=target,
+                         access_type=access[0] if access else None)
+            for n, (kind, source, target, *access) in enumerate(relationships)
+        ],
+        views=[], specializations=set(),
+    )
+
+
+def reached(model, *, reverse=False):
+    """What the dependency query returns, as {id: (distance, via, derived)}."""
+    assert DEPENDENCY_QUERY.count(FORWARD) == 1
+    query = DEPENDENCY_QUERY.replace(FORWARD, REVERSED) if reverse else DEPENDENCY_QUERY
+    page = sql.SqlDatabase(model).query(query.strip().rstrip(";"), limit=1000)
+    rows = [dict(zip(page["columns"], row)) for row in page["items"]]
+    assert len(rows) == len({row["id"] for row in rows})
+    return {row["id"]: (row["distance"], row["via_id"], row["derived"]) for row in rows}
+
+
+def test_dependency_query_follows_each_type_in_its_direction():
+    for kind in ["Serving", "Realization", "Assignment", "Triggering", "Flow", "Influence"]:
+        model = dependency_model((kind, "X", "B"), (kind, "A", "X"))
+        assert set(reached(model)) >= {"B"} and "A" not in reached(model), kind
+        assert set(reached(model, reverse=True)) == {"A"}, kind
+    for kind in ["Composition", "Aggregation"]:
+        assert set(reached(dependency_model((kind, "W", "X")))) == {"W"}, kind
+
+
+def test_dependency_query_reads_access_by_its_type():
+    model = dependency_model(("Access", "reader", "X", "read"), ("Access", "writer", "X", "write"),
+                             ("Access", "both", "X", "read_write"), ("Access", "unknown", "X"),
+                             ("Access", "unspecified", "X", "unspecified"))
+    assert set(reached(model)) == {"reader", "both"}
+    assert set(reached(model, reverse=True)) == {"writer", "both"}
+
+
+def test_dependency_query_follows_indirect_dependencies_and_loops():
+    model = dependency_model(("Serving", "X", "B"), ("Serving", "B", "C"), ("Serving", "C", "X"))
+    assert reached(model) == {"B": (1, "X", 0), "C": (2, "B", 0)}
+    assert reached(model, reverse=True) == {"C": (1, "X", 0), "B": (2, "C", 0)}
+
+
+def test_dependency_query_starts_from_the_parts_too():
+    model = dependency_model(("Composition", "X", "M"), ("Access", "reader", "M", "read"), ("Serving", "S", "M"),
+                             ("Serving", "M", "P"))
+    assert reached(model)["reader"] == (1, "M", 0)
+    assert reached(model)["P"] == (1, "M", 0)  # the modeled link is preferred to the derived one from X
+    assert reached(model, reverse=True) == {"S": (1, "M", 0)}
+
+
+def test_dependency_query_uses_derived_relationships():
+    model = dependency_model(("Realization", "X", "service"), ("Serving", "service", "P"))
+    assert reached(model) == {"service": (1, "X", 0), "P": (1, "X", 1)}
+
+
+def test_dependency_query_stops_at_distance_10():
+    names = ["X", *(f"e{n}" for n in range(1, 13))]
+    found = reached(dependency_model(*(("Serving", a, b) for a, b in zip(names, names[1:]))))
+    assert max(distance for distance, *_ in found.values()) == 10
+
+
+def test_skill_has_the_same_dependency_query():
+    skill = (DOCS.parent / "skills" / "archimate-mcp" / "SKILL.md").read_text(encoding="utf-8")
+    assert re.findall(r"```sql\n(.*?)```", skill, re.S) == [DEPENDENCY_QUERY]
+
+
 def test_sql_reference_has_examples():
     assert len(EXAMPLES) >= 10
 

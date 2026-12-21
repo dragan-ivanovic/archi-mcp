@@ -116,10 +116,88 @@ deeper when derived). Serving rows are what X serves, directly or through its pa
 realization targets count as structural too: for an application component, realized services show up among its
 "parts".
 
-**What depends on X? (impact of changing or retiring X)** Call `relationships_of` with `direction` = `incoming` and
-the types that express dependence in the question, usually serving, plus access for data objects and realization
-for services. Then group the sources by type. For a wider view, repeat for the most important sources, but say how
-far you went.
+**What depends on X? / What does X depend on?** The first is the impact of changing or retiring X, the second is what X
+needs to work. They are mirror images, but the dependent is not always at the same end of a relationship, so the
+direction to read depends on the type. Unless the question asks for indirect dependencies or for the impact of
+retiring X, answer with the direct and derived ones, and say that indirect ones were not followed.
+
+| Relationship | What depends on X | What X depends on |
+| --- | --- | --- |
+| Serving, realization, assignment, triggering, flow, influence | `outgoing`: the targets | `incoming`: the sources |
+| Access, `read` | `incoming`: the elements that read X | `outgoing`: what X reads |
+| Access, `write` | `outgoing`: what X writes | `incoming`: the elements that write X |
+| Composition, aggregation | `incoming`: the wholes X is part of | `outgoing`: X's parts |
+
+1. Call `relationships_of` once per direction, each time with the types the table gives for that direction. The access
+   type is not a filter, so sort the access rows by it afterwards; `read_write` counts as both.
+2. Repeat the `incoming` call, without composition, aggregation, and flow, for each of X's parts (the targets of X's
+   outgoing composition and aggregation, derived ones included). Derivation carries a part's outgoing relationships up
+   to X, but of its incoming ones only flow: if S serves a part of X, no relationship between S and X is derived.
+   Report such a result as "X depends on S through its part M", and as your reasoning, not as a derived relationship.
+3. Group the results by type. Report associations, and access whose type is unspecified or missing, separately: they
+   show a link, but not who depends on whom. Influence is the weakest evidence of dependence; say so when it matters.
+
+The table is a reading of "depends", not an ArchiMate rule: ArchiMate itself has no single "depends on" relationship.
+
+**What depends on X, directly or indirectly? (impact of retiring X)** Serving after serving derives nothing: if X serves
+B and B serves C, no relationship between X and C is derived, yet C may be affected. Run this query with `query_sql`. It
+follows the table above from X and its parts, step by step, and returns each element once, at its shortest distance.
+Select X by id (`WHERE id = '…'`) once you have resolved it. For what X depends on, swap `from_id` and `to_id` where the
+comment says so.
+
+```sql
+WITH RECURSIVE
+links AS (
+  SELECT type, source_id, target_id, access_type, 0 AS derived FROM relationships
+  WHERE source_kind = 'element' AND target_kind = 'element'
+  UNION
+  SELECT type, source_id, target_id, access_type, 1 FROM derived_relationships
+),
+depends AS (  -- one row per "dependent depends on dependency"
+  SELECT target_id AS dependent, source_id AS dependency, type, derived FROM links
+  WHERE type IN ('ServingRelationship', 'RealizationRelationship', 'AssignmentRelationship',
+                 'TriggeringRelationship', 'FlowRelationship', 'InfluenceRelationship')
+     OR (type = 'AccessRelationship' AND access_type IN ('write', 'read_write'))
+  UNION
+  SELECT source_id, target_id, type, derived FROM links
+  WHERE type IN ('CompositionRelationship', 'AggregationRelationship')
+     OR (type = 'AccessRelationship' AND access_type IN ('read', 'read_write'))
+),
+steps AS MATERIALIZED (  -- for "what does X depend on", swap from_id and to_id in the next line
+  SELECT dependency AS from_id, dependent AS to_id, type, derived FROM depends
+),
+start(id) AS (  -- X and its parts
+  SELECT id FROM elements WHERE name = 'Payments Hub'
+  UNION
+  SELECT l.target_id FROM start JOIN links l ON l.source_id = start.id
+  WHERE l.type IN ('CompositionRelationship', 'AggregationRelationship')
+),
+reached(id, distance) AS (
+  SELECT id, 0 FROM start
+  UNION
+  SELECT s.to_id, r.distance + 1 FROM reached r JOIN steps s ON s.from_id = r.id
+  WHERE r.distance < 10
+),
+nearest AS MATERIALIZED (SELECT id, min(distance) AS distance FROM reached GROUP BY id)
+SELECT n.distance, e.type, e.name, e.id, v.name AS via, v.id AS via_id, s.type AS link, min(s.derived) AS derived
+FROM nearest n
+JOIN steps s ON s.to_id = n.id
+JOIN nearest p ON p.id = s.from_id AND p.distance = n.distance - 1
+JOIN elements e ON e.id = n.id
+JOIN elements v ON v.id = p.id
+GROUP BY n.id
+ORDER BY n.distance, e.type, e.name;
+```
+
+- `via` is the element one step closer to X, and `link` the relationship between the two; `derived` is 1 when that link
+  is derived. Follow `via_id` back to X or one of its parts to give the path of a result. X's parts are starting points,
+  so they are not listed themselves.
+- Distance 1 is a dependency on X or on one of its parts. Anything further is only possibly affected: C may use a
+  function of B that has nothing to do with X. Say "may be affected", and rank by distance.
+- Results widen quickly through composition and aggregation, because a whole depends on each of its parts. When a long
+  list comes back, report the near results and summarize the rest by type.
+- The query stops at distance 10. If a result has that distance, say that there may be more beyond it.
+- Associations, and access whose type is unspecified or missing, are not followed. Say so, and list X's own.
 
 **How are A and B related?** Call `relationships_between`. If nothing comes back, the two are not related within the
 chain length, which is an answer in itself; it may also mean the model is incomplete.
