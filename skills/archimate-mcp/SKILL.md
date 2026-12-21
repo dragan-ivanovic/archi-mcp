@@ -39,6 +39,8 @@ user edits the model in Archi and saves, the next call sees the change.
 | `relationships_between` | Get the modeled and derived relationships between two elements, in both directions. |
 | `derive_from_relationship` | Get what a modeled relationship implies through derivation. |
 | `probable_duplicates` | Get groups of same-type elements whose names match after normalization. |
+| `describe_sql_schema` | Read the tables and columns of the model's SQL database before writing SQL. |
+| `query_sql` | Run one read-only SQLite query: counts, groupings, gaps, and anything the filters above cannot express. |
 
 Types use Archi's names: `ApplicationComponent`, `BusinessProcess`, `ServingRelationship`. An unknown type is rejected
 with the full list of valid ones, so a typo costs one call; read the list and retry.
@@ -59,6 +61,22 @@ say plainly that the answer covers part of the results. Never present a partial 
 **Ask for the relationship types the question is about.** `relationships_of` with no `types` returns every
 modeled and derived relationship, which mixes concerns and can run to several pages on a well-connected element.
 Pass the types the question needs.
+
+## SQL or the tools?
+
+Use `query_sql` when the question is about many items at once: how many of each type, which components serve
+nothing, which elements appear in no view, which property values are used. Call `describe_sql_schema` first, once per
+conversation, and write SQL against what it says rather than guessing column names. Use the other tools to look up
+single items and for anything about derived relationships, which are not in the database.
+
+- A relationship's end can be an element or a relationship. Join ends to `concepts`, or check `source_kind` and
+  `target_kind`, or relationships drawn onto relationships will silently drop out of a join with `elements`.
+- `NULL` means a column does not apply or the model does not say; empty text is `''`. An access type of `NULL` is
+  unknown, not write.
+- `location` is a JSON array; use `json_each` to search it.
+- Results are paged like the other tools: compare `total` with the rows received. Prefer aggregating in SQL to
+  fetching many rows.
+- Queries are stopped after 5 seconds. Only statements that read are allowed.
 
 ## Derived relationships
 
