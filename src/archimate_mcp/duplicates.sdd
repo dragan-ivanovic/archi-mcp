@@ -1,0 +1,50 @@
+Spec: Duplicates
+
+Purpose:
+  Find elements that probably stand for the same thing, so that a modeler can review them.
+
+Owns:
+  ./duplicates.py
+  /tests/test_duplicates.py
+
+Must:
+  A client can get the probable duplicates in a model: groups of two or more non-placeholder elements of the same type
+    whose names are equal after normalization. Normalization applies Unicode NFKC, removes invisible format characters,
+    casefolds, removes every trailing `(copy)` or `(copy N)`, removes accents, and treats each run of non-alphanumeric
+    characters as one space. Duplicates are reported only on request, and ordinary queries do not warn about them.
+  Each group gives its type, its normalized name, and summaries of its elements.
+  Groups of probable duplicates are ordered by their normalized name, then by type.
+
+Depends on:
+  ./model.py
+
+Scenario: duplicates are reported only on request
+  Given two application services are both named "EU Sign"
+  When a client asks for the elements by name
+  Then both are returned
+  And no warning or error is raised
+
+Scenario: probable duplicates of the same type
+  Given two application services are named "EU Sign" and "eu  sign"
+  When a client asks for the probable duplicates
+  Then the two are returned as one group
+
+Scenario: duplicate created by copy and paste
+  Given two application interfaces are named "LSEG SFTP" and "LSEG SFTP (copy)"
+  When a client asks for the probable duplicates
+  Then the two are returned as one group
+
+Scenario: same name on different types
+  Given an application component and an application service have the same name
+  When a client asks for the probable duplicates
+  Then they are not returned
+
+Scenario: placeholders are not duplicates
+  Given two application interfaces are named "*LSEG API" and "*LSEG API (copy)"
+  When a client asks for the probable duplicates
+  Then they are not returned
+
+Scenario: copy of a copy
+  Given two application interfaces are named "LSEG SFTP" and "LSEG SFTP (copy) (copy)"
+  When a client asks for the probable duplicates
+  Then the two are returned as one group

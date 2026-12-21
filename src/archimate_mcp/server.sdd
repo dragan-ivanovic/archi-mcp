@@ -11,7 +11,7 @@ Must:
   The allowed directories are given by the repeatable command-line argument `--allowed-dir`.
   The server has a limit on the maximum chain length a request may give, set by the command-line argument
     `--max-chain-length`, `5` when not given. A request whose maximum chain length is less than `1` or greater than the
-    limit is rejected.
+    limit is rejected. A request that gives no maximum chain length uses the limit.
   The server exits with a non-zero status when no allowed directory is given, when one cannot be resolved to an
     existing directory, or when `--max-chain-length` is not a positive integer.
   Every request names the model it queries. No model selection is kept between requests.
@@ -22,6 +22,8 @@ Must:
 Depends on:
   The official MCP Python SDK, `mcp`, major version 2
   ./queries.py
+  ./duplicates.py
+  ./derivation.py
   ./model_store.py
   ./path_policy.py
 
@@ -52,9 +54,10 @@ Accepts:
   `probable_duplicates`: the model; an optional limit and offset
   `view_contents`: the model and the id of a view; an optional limit and offset
   `views_containing`: the model and the id of an element or relationship; an optional limit and offset
-  `relationships_between`: the model, the ids of two elements, and a maximum chain length; an optional limit and offset
-  `derive_from_relationship`: the model, the id of a modeled relationship, and a maximum chain length; an optional
-    limit and offset
+  `relationships_between`: the model and the ids of two elements; an optional maximum chain length; an optional limit
+    and offset
+  `derive_from_relationship`: the model and the id of a modeled relationship; an optional maximum chain length; an
+    optional limit and offset
 
 Tasks:
   [ ] #1 Offer `probable_duplicates`, `relationships_between`, and `derive_from_relationship` once their analysis
@@ -98,3 +101,15 @@ Scenario: stdout carries only MCP messages
 Scenario: tools are read-only
   When a client lists the tools
   Then every tool is marked as read-only
+
+Scenario: maximum chain length above the server limit
+  Given the server is started with `--max-chain-length 4`
+  When a client asks for the relationships between two elements with a maximum chain length of 5
+  Then the request is rejected
+
+Scenario: default maximum chain length
+  Given the server is started with `--max-chain-length 3`
+  And compositions from A to B, B to C, and C to D, and from D to E
+  When a client asks for the relationships between A and D without a maximum chain length
+  Then a derived composition from A to D is returned
+  And asking for the relationships between A and E returns no derived relationship

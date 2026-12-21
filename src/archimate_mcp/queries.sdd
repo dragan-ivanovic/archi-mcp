@@ -25,6 +25,7 @@ Must:
   Operations that select elements or relationships can filter them by property key, or by key and value. A filter
     matches when the key is present and, if a value is given, one of its values equals it. Keys and values are compared
     exactly, with case.
+  Operations that list modeled relationships never return derived relationships.
   A type filter naming a type that is not an ArchiMate 3.2 element or relationship type is rejected, and the rejection
     lists the valid types.
   Every operation that returns several items returns at most a limit of them, starting at an offset, and reports how
@@ -157,3 +158,8 @@ Scenario: view contents as one list
   Given a view shows the elements "Billing" and "Archive" and a flow named "Batch" between them
   When a client asks for the contents of the view
   Then one list is returned: "Archive", "Batch", "Billing"
+
+Scenario: derived relationships are not listed with modeled ones
+  Given a composition from A to B and a composition from B to C
+  When a client lists the modeled relationships
+  Then only the two compositions are returned

@@ -1,0 +1,231 @@
+Spec: Derivation
+
+Purpose:
+  Find the relationships that valid ArchiMate derivation rules yield from chains of modeled relationships, without
+    changing the model.
+
+Owns:
+  ./derivation.py
+  /tests/test_derivation.py
+
+Must:
+  A client can get the relationships between two elements: the modeled relationships in either direction, and the
+    relationships that valid derivation rules yield from chains of modeled relationships, from either element to the
+    other. Every relationship returned is marked as derived or not.
+  A client can also get the relationships that valid derivation rules yield from a given modeled relationship: those
+    whose chain includes it.
+  Derivation is bounded by a maximum chain length, counted in relationships.
+  Structural relationships, from strongest to weakest, are composition, aggregation, assignment, and realization.
+  A chain is a sequence of one or more modeled relationships in which the source of each is the target of the previous
+    one. A chain has a loop when an element is the source of more than one of its relationships, an element is the
+    target of more than one of them, or the source of the first is the target of the last. No relationship is derived
+    from a chain with a loop.
+  From a chain of two or more structural relationships, a structural relationship is derived from the source of the
+    first to the target of the last, with the weakest type in the chain. A derived structural relationship is returned
+    only when no modeled or derived structural relationship with the same source and target is stronger. This
+    comparison covers every chain within the maximum length, including chains that do not contain the relationship a
+    client asks to derive from. Modeled relationships are always returned as such.
+  Dependency relationships are serving, access, and influence. From a chain of one or more structural relationships
+    followed by one dependency relationship, a relationship of the dependency relationship's type is derived from the
+    source of the first to the target of the last. A derived dependency relationship keeps the specialization of the
+    dependency relationship it is derived from, and also its access type when it is an access relationship and its
+    influence strength when it is an influence relationship.
+  From a flow from X to Y and a chain of one or more structural relationships from A to X, a flow from A to Y is
+    derived. From a flow from X to Y and a chain of one or more structural relationships from B to Y, a flow from X to B
+    is derived. Both can apply to one flow, giving a flow from A to B. A derived flow keeps the specialization of the
+    flow it is derived from. In such a chain, the structural relationships from B to Y are read in reverse, from Y to B,
+    both for the order of the chain and for the rule on loops.
+  From a triggering from X to Y and a chain of one or more structural relationships from A to X, a triggering from A to
+    Y is derived. From a triggering from X to Y and a chain of one or more structural relationships from Y to B, a
+    triggering from X to B is derived. Both can apply to one triggering, giving a triggering from A to B. A derived
+    triggering keeps the specialization of the triggering it is derived from.
+  One derived relationship is returned per chain, whichever rule derives it.
+  A derived relationship is marked as derived and has a type, a source, a target, and the ordered ids of the modeled
+    relationships in its chain. It has no id and no properties of its own. A derived structural relationship has no
+    specialization. A derived relationship is never returned when the model already has a relationship of the same
+    type, with the same source and target.
+  Derived relationships are always returned in full. They come after modeled ones, ordered by the ids in their chains.
+
+Must not:
+  Derive relationships by any rule other than the structural, dependency, flow, and triggering rules. Association and
+    specialization relationships, relationships that connect to relationships, and junctions take no part in a chain.
+
+Depends on:
+  ./model.py
+
+Scenario: modeled relationships between two elements
+  Given a flow relationship from element A to element B and another from B to A
+  When a client asks for the relationships between A and B
+  Then both are returned with their ids
+  And neither is marked as derived
+
+Scenario: derived relationship between two elements
+  Given a composition from A to B and a composition from B to C
+  When a client asks for the relationships between A and C
+  Then a composition from A to C is returned
+  And it is marked as derived, with the ids of the two compositions in order
+
+Scenario: derivation starting from a relationship
+  Given a composition from A to B and a composition from B to C
+  When a client asks what can be derived from the composition from A to B
+  Then a derived composition from A to C is returned
+
+Scenario: derived relationship that already exists in the model
+  Given compositions from A to B and from B to C, and a modeled composition from A to C
+  When a client asks for the relationships between A and C
+  Then the modeled composition from A to C is returned
+  And no derived composition from A to C is returned
+
+Scenario: derivation from a relationship skips existing relationships
+  Given compositions from A to B and from B to C, and a modeled composition from A to C
+  When a client asks what can be derived from the composition from A to B
+  Then no derived composition from A to C is returned
+
+Scenario: existing relationship of another type
+  Given compositions from A to B and from B to C, and a modeled association from A to C
+  When a client asks for the relationships between A and C
+  Then the association is returned as modeled
+  And a derived composition from A to C is also returned
+
+Scenario: weakest type in the chain
+  Given an aggregation from A to B and an assignment from B to C
+  When a client asks for the relationships between A and C
+  Then a derived assignment from A to C is returned
+
+Scenario: chain that revisits an element
+  Given compositions from A to B, from B to C, from C to B, and from B to D
+  When a client asks for the relationships between A and D
+  Then one derived composition from A to D is returned
+  And its chain is the compositions from A to B and from B to D
+
+Scenario: closed chain
+  Given compositions from A to B and from B to A
+  When a client asks what can be derived from the composition from A to B
+  Then no derived relationship is returned
+
+Scenario: several chains to the same pair
+  Given compositions from A to B and B to D, and from A to C and C to D
+  When a client asks for the relationships between A and D
+  Then two derived compositions from A to D are returned, one per chain
+
+Scenario: strongest type wins
+  Given compositions from A to B and from B to D
+  And an aggregation from A to C and a composition from C to D
+  When a client asks for the relationships between A and D
+  Then a derived composition from A to D is returned
+  And no derived aggregation from A to D is returned
+
+Scenario: modeled relationship stronger than a derived one
+  Given aggregations from A to B and from B to C, and a modeled composition from A to C
+  When a client asks for the relationships between A and C
+  Then the modeled composition from A to C is returned
+  And no derived aggregation from A to C is returned
+
+Scenario: modeled relationship weaker than a derived one
+  Given compositions from A to B and from B to C, and a modeled aggregation from A to C
+  When a client asks for the relationships between A and C
+  Then the modeled aggregation from A to C is returned
+  And a derived composition from A to C is also returned
+
+Scenario: stronger chain that does not contain the given relationship
+  Given an aggregation from A to B and a composition from B to C
+  And compositions from A to D and from D to C
+  When a client asks what can be derived from the aggregation from A to B
+  Then no derived aggregation from A to C is returned
+
+Scenario: dependency through a structural relationship
+  Given a serving from A to B and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived serving from C to B is returned
+  And its chain is the composition from C to A followed by the serving from A to B
+
+Scenario: dependency through a structural chain
+  Given a serving from A to B, an aggregation from C to A, and an assignment from D to C
+  When a client asks for the relationships between D and B
+  Then a derived serving from D to B is returned
+
+Scenario: access type of a derived access relationship
+  Given a read access from A to B and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived access from C to B is returned
+  And its access type is read
+
+Scenario: influence strength of a derived influence relationship
+  Given an influence from A to B and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived influence from C to B is returned
+  And its influence strength is that of the influence from A to B
+
+Scenario: specialization of a derived dependency relationship
+  Given a serving from A to B with the specialization "Hosting" and a composition from C to A
+  When a client asks for the relationships between C and B
+  Then a derived serving from C to B is returned
+  And its specialization is "Hosting"
+
+Scenario: derived structural relationship has no specialization
+  Given a composition from A to B with a specialization and a composition from B to C
+  When a client asks for the relationships between A and C
+  Then a derived composition from A to C is returned
+  And it has no specialization
+
+Scenario: flow derived through a structural relationship at its source
+  Given a flow from X to Y and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived flow from A to Y is returned
+  And its chain is the composition from A to X followed by the flow from X to Y
+
+Scenario: flow derived through a structural relationship at its target
+  Given a flow from X to Y and a composition from B to Y
+  When a client asks for the relationships between X and B
+  Then a derived flow from X to B is returned
+  And its chain is the flow from X to Y followed by the composition from B to Y
+
+Scenario: flow derived through structural relationships at both ends
+  Given a flow from X to Y, a composition from A to X, and a composition from B to Y
+  When a client asks for the relationships between A and B
+  Then a derived flow from A to B is returned
+
+Scenario: specialization of a derived flow
+  Given a flow from X to Y with the specialization "MQ" and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived flow from A to Y is returned
+  And its specialization is "MQ"
+
+Scenario: triggering derived through a structural relationship at its source
+  Given a triggering from X to Y and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived triggering from A to Y is returned
+  And its chain is the composition from A to X followed by the triggering from X to Y
+
+Scenario: triggering derived through a structural relationship at its target
+  Given a triggering from X to Y and a composition from Y to B
+  When a client asks for the relationships between X and B
+  Then a derived triggering from X to B is returned
+  And its chain is the triggering from X to Y followed by the composition from Y to B
+
+Scenario: triggering derived through structural relationships at both ends
+  Given a triggering from X to Y, a composition from A to X, and a composition from Y to B
+  When a client asks for the relationships between A and B
+  Then a derived triggering from A to B is returned
+
+Scenario: specialization of a derived triggering
+  Given a triggering from X to Y with the specialization "API Call" and a composition from A to X
+  When a client asks for the relationships between A and Y
+  Then a derived triggering from A to Y is returned
+  And its specialization is "API Call"
+
+Scenario: chain longer than the maximum
+  Given compositions from A to B, B to C, and C to D
+  And the maximum chain length is 2
+  When a client asks for the relationships between A and D
+  Then no derived relationship is returned
+
+Scenario: derived relationship in the other direction
+  Given a composition from C to B and a composition from B to A
+  When a client asks for the relationships between A and C
+  Then a derived composition from C to A is returned
+
+Scenario: one derived dependency relationship per chain
+  Given a serving from A to B, a composition from C to A, and compositions from C to D and from D to A
+  When a client asks for the relationships between C and B
+  Then two derived servings from C to B are returned, one per chain
