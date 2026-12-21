@@ -126,10 +126,10 @@ def test_placeholder_in_sql():
 
 
 def test_folders():
-    m = build([element("a", container="Application", location=("Lending", "Core/Ops"))])
-    assert rows(m, "SELECT container, location FROM elements") == [["Application", '["Lending", "Core/Ops"]']]
+    m = build([element("a", container="Application", location=("Sales", "Core/Ops"))])
+    assert rows(m, "SELECT container, location FROM elements") == [["Application", '["Sales", "Core/Ops"]']]
     assert rows(m, "SELECT value FROM elements, json_each(elements.location) ORDER BY value") == [
-        ["Core/Ops"], ["Lending"]]
+        ["Core/Ops"], ["Sales"]]
 
 
 def chain_model(*rels):

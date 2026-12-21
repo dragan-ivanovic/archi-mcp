@@ -2,10 +2,18 @@
 
 A read-only [MCP](https://modelcontextprotocol.io) server that lets an agent analyze ArchiMate 3.2 models made with
 [Archi](https://www.archimatetool.com) (`.archimate` files). Besides finding and reading elements, relationships, and
-views, it derives relationships by the ArchiMate 3.2 derivation rules and flags probable duplicate elements.
+views, it derives relationships by the ArchiMate 3.2 derivation rules, runs read-only SQL over a model, and flags
+probable duplicate elements.
 
 The server runs over stdio, as the user, on the same machine. It never writes to a model file, and reads only model
-files inside the directories you allow.
+files inside the directories you allow. What the agent reads through it is sent to the model provider like any other
+conversation content: see the user guide before connecting a confidential model.
+
+## Documentation
+
+- [User guide](docs/user-guide.md): asking questions, reading the answers, limits, and troubleshooting.
+- [How derived relationships are found](docs/derivation.md): the derivation rules in plain words, with examples.
+- [SQL reference](docs/sql-reference.md): the tables `query_sql` sees, and example queries.
 
 ## Requirements
 
