@@ -65,3 +65,12 @@ def test_docs_link_to_each_other():
     readme = (DOCS.parent / "README.md").read_text()
     for page in ["docs/user-guide.md", "docs/derivation.md", "docs/sql-reference.md"]:
         assert page in readme
+
+
+# Scenario: version badge matches the package version
+def test_version_badge_matches_the_package_version():
+    import tomllib
+
+    version = tomllib.loads((DOCS.parent / "pyproject.toml").read_text())["project"]["version"]
+    readme = (DOCS.parent / "README.md").read_text()
+    assert f"img.shields.io/badge/version-{version}-blue" in readme, f"update the README's version badge to {version}"

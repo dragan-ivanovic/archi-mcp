@@ -53,6 +53,10 @@ Scenario: SQL examples run
   When each is run with `query_sql` against a small model
   Then none is rejected
 
+Scenario: version badge matches the package version
+  Given the version in ./pyproject.toml
+  Then the README's version badge shows the same version
+
 Scenario: model files stay unchanged
   Given a model file is loaded
   When any query is run
