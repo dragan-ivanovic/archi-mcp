@@ -69,7 +69,7 @@ the [SQL reference](sql-reference.md).
 | --- | --- | --- |
 | Claude has no ArchiMate tools | The server is not connected to this session | Run `claude mcp list`; start a new session after adding the server |
 | `model path is outside every allowed directory` | The file is not in an allowed directory | Move the file, or add its directory with `--allowed-dir` (re-add the server) |
-| `model path must be absolute` | A relative path was given | Give the full path, starting with `/` |
+| `model path must be absolute` | A relative path was given | Give the full path: starting with `/`, or on Windows with a drive, such as `C:\` |
 | `only .archimate files are models` | The file is not an Archi model, or is an export | Use the `.archimate` file Archi saves |
 | `model file cannot be read` | The file is missing or not readable | Check the path and the file's permissions |
 | `model file rejected: …` | The file is not valid Archi XML, or uses a specialization it does not define | Open and save the model in Archi, then try again |

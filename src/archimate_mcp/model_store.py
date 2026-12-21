@@ -48,7 +48,7 @@ class ModelStore:
                 data = path.read_bytes()
             except OSError as exc:
                 self._parsed.pop(given, None)
-                raise ModelUnavailable(f"model file cannot be read: {given!r} ({exc.strerror})") from None
+                raise ModelUnavailable(f"model file cannot be read: {given} ({exc.strerror})") from None
             digest = hashlib.sha256(data).digest()
 
             last = self._parsed.get(given)

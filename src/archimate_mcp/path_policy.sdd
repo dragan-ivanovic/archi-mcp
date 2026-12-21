@@ -15,8 +15,13 @@ Must:
   An allowed directory given as a relative path is resolved against the working directory at startup, and each allowed
     directory is logged to stderr in its resolved absolute form. Giving no allowed directory, or one that cannot be
     resolved to an existing directory, is a configuration error.
-  Only a file with the extension `.archimate` is accepted as a model. A request naming another extension is rejected
-    before the file is read.
+  Only a file with the extension `.archimate`, in any letter case, is accepted as a model. A request naming another
+    extension is rejected before the file is read.
+  Paths follow the conventions of the operating system the server runs on. On Windows, an absolute path starts with a
+    drive letter, a colon, and a backslash or forward slash, such as `C:\Models`, or is a network path, such as
+    `\\server\share`; a path with no drive, or with no slash after the colon, is relative. On Windows, paths are compared
+    without regard to letter case.
+  A rejected request names the path exactly as the request gave it.
 
 Scenario: relative path
   Given a request names a model by a relative path
@@ -39,6 +44,31 @@ Scenario: directory whose name starts like an allowed directory
   Given `/models` is an allowed directory
   When a request names a model in `/models-private`
   Then the request is rejected
+
+Scenario: extension in capital letters
+  Given a file named "AS-IS.ARCHIMATE" is inside an allowed directory
+  When a request names it as a model
+  Then the request is accepted
+
+Scenario: rejection names the path as given
+  Given a request names a model outside every allowed directory
+  When the request is rejected
+  Then the reason contains the path exactly as the request gave it
+
+Scenario: Windows path with a drive letter
+  Given the server runs on Windows with the allowed directory `C:\Models`
+  When a request names `C:\Models\as-is.archimate`
+  Then the request is accepted
+
+Scenario: Windows path without a drive
+  Given the server runs on Windows
+  When a request names `\Models\as-is.archimate` or `C:Models\as-is.archimate`
+  Then the request is rejected as not absolute
+
+Scenario: Windows paths in another letter case
+  Given the server runs on Windows with the allowed directory `C:\Models`
+  When a request names `c:\models\AS-IS.archimate`
+  Then the request is accepted
 
 Scenario: symlink leaving the allowed directories
   Given a symlink inside an allowed directory points to a model outside every allowed directory

@@ -172,8 +172,17 @@ def test_relative_allowed_directory(models):
 async def test_stdout_carries_only_mcp_messages(models, tmp_path):
     captured = tmp_path / "stdout.jsonl"
     stderr_log = tmp_path / "stderr.log"
-    command = f'"{sys.executable}" -m archimate_mcp.server --allowed-dir "{models}" 2>"{stderr_log}" | tee "{captured}"'
-    params = StdioServerParameters(command="/bin/sh", args=["-c", command])
+    tee = tmp_path / "tee.py"  # runs the server and copies its stdout to a file, on any operating system
+    tee.write_text(
+        "import subprocess, sys\n"
+        "with open(sys.argv[1], 'wb') as copy, open(sys.argv[2], 'wb') as err:\n"
+        "    server = subprocess.Popen(sys.argv[3:], stdout=subprocess.PIPE, stderr=err)\n"
+        "    for chunk in iter(lambda: server.stdout.read1(65536), b''):\n"
+        "        copy.write(chunk); copy.flush(); sys.stdout.buffer.write(chunk); sys.stdout.buffer.flush()\n"
+        "    server.wait()\n"
+    )
+    server = [sys.executable, "-m", "archimate_mcp.server", "--allowed-dir", str(models)]
+    params = StdioServerParameters(command=sys.executable, args=[str(tee), str(captured), str(stderr_log), *server])
     async with Client(params) as client:
         result = await client.call_tool("get_element", {"model": str(models / "m.archimate"), "id": "s1"})
     assert not result.is_error

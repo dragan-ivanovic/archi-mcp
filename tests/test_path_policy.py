@@ -6,6 +6,8 @@ configuration error behind them.
 
 import builtins
 import io
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -32,6 +34,25 @@ def models(tmp_path):
     (d / "a.archimate").write_text("<model/>")
     (d / "notes.txt").write_text("")
     return d
+
+
+def can_link(tmp_path):
+    """Ordinary Windows accounts may not create symbolic links."""
+    try:
+        (tmp_path / "probe-link").symlink_to(tmp_path)
+    except OSError:
+        return False
+    (tmp_path / "probe-link").unlink()
+    return True
+
+
+@pytest.fixture
+def links(tmp_path):
+    if not can_link(tmp_path):
+        pytest.skip("this account cannot create symbolic links")
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows path conventions")
 
 
 def policy_for(*dirs, cwd=None):
@@ -114,7 +135,7 @@ def test_file_with_another_extension(models, no_reads):
         policy_for(models).check(str(models / "notes.txt"))
 
 
-def test_link_with_the_right_extension_to_a_file_with_another(models):
+def test_link_with_the_right_extension_to_a_file_with_another(models, links):
     (models / "notes.archimate").symlink_to(models / "notes.txt")
     with pytest.raises(PathRejected, match=".archimate"):
         policy_for(models).check(str(models / "notes.archimate"))
@@ -129,7 +150,7 @@ def test_directory_whose_name_starts_like_an_allowed_directory(models, tmp_path)
 
 
 # Scenario: symlink leaving the allowed directories
-def test_symlink_leaving_the_allowed_directories(models, tmp_path):
+def test_symlink_leaving_the_allowed_directories(models, tmp_path, links):
     outside = tmp_path / "outside.archimate"
     outside.write_text("<model/>")
     (models / "link.archimate").symlink_to(outside)
@@ -137,6 +158,54 @@ def test_symlink_leaving_the_allowed_directories(models, tmp_path):
         policy_for(models).check(str(models / "link.archimate"))
 
 
-def test_symlink_staying_inside_is_accepted(models):
+def test_symlink_staying_inside_is_accepted(models, links):
     (models / "link.archimate").symlink_to(models / "a.archimate")
     assert policy_for(models).check(str(models / "link.archimate")) == (models / "a.archimate").resolve()
+
+
+# Scenario: extension in capital letters
+def test_extension_in_capital_letters(models):
+    (models / "AS-IS.ARCHIMATE").write_text("<model/>")
+    assert policy_for(models).check(str(models / "AS-IS.ARCHIMATE")).name.lower() == "as-is.archimate"
+    assert policy_for(models).check(str(models / "mixed.ArchiMate")).name == "mixed.ArchiMate"
+
+
+# Scenario: rejection names the path as given
+@pytest.mark.parametrize("name", ["outside.archimate", "with\\backslash.archimate", "with 'quote'.archimate"])
+def test_rejection_names_the_path_as_given(models, tmp_path, name):
+    given = str(tmp_path / name)
+    with pytest.raises(PathRejected) as rejected:
+        policy_for(models).check(given)
+    assert given in str(rejected.value)
+
+
+def test_configuration_error_names_the_directory_as_given(tmp_path):
+    given = str(tmp_path / "missing")
+    with pytest.raises(ConfigurationError) as rejected:
+        policy_for(given)
+    assert given in str(rejected.value)
+
+
+# Scenario: Windows path with a drive letter
+@windows_only
+def test_windows_path_with_a_drive_letter(models):
+    assert Path(str(models)).drive
+    accepted = policy_for(models).check(str(models) + "\\a.archimate")
+    assert accepted == (models / "a.archimate").resolve()
+    assert policy_for(models).check(str(models).replace("\\", "/") + "/a.archimate") == accepted
+
+
+# Scenario: Windows path without a drive
+@windows_only
+def test_windows_path_without_a_drive(models, no_reads):
+    drive, rest = os.path.splitdrive(str(models / "a.archimate"))
+    for given in [rest, drive + rest.lstrip("\\")]:
+        with pytest.raises(PathRejected, match="absolute"):
+            policy_for(models).check(given)
+
+
+# Scenario: Windows paths in another letter case
+@windows_only
+def test_windows_paths_in_another_letter_case(models):
+    accepted = policy_for(str(models).upper()).check(str(models / "a.archimate").lower())
+    assert accepted == (models / "a.archimate").resolve()

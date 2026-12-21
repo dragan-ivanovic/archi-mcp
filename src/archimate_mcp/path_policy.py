@@ -1,7 +1,8 @@
 """Decide which files may be read as models.
 
 The policy only looks at paths: it resolves symlinks and `..` segments but never opens a file, so a rejected request
-reads nothing.
+reads nothing. Paths follow the conventions of the operating system, through pathlib: on Windows, drive letters,
+backslashes, network paths, and case-insensitive comparison.
 """
 
 from __future__ import annotations
@@ -44,9 +45,9 @@ class PathPolicy:
             try:
                 path = path.resolve(strict=True)
             except (FileNotFoundError, RuntimeError) as exc:
-                raise ConfigurationError(f"allowed directory {given!r} cannot be resolved: {path}") from exc
+                raise ConfigurationError(f"allowed directory cannot be resolved: {given} ({path})") from exc
             if not path.is_dir():
-                raise ConfigurationError(f"allowed directory {given!r} is not a directory: {path}")
+                raise ConfigurationError(f"allowed directory is not a directory: {given} ({path})")
             print(f"allowed directory: {path}", file=out)
             resolved.append(path)
         return cls(tuple(resolved))
@@ -55,12 +56,16 @@ class PathPolicy:
         """Return the resolved path of a model the request may read, or raise PathRejected."""
         path = Path(given)
         if not path.is_absolute():
-            raise PathRejected(f"model path must be absolute: {given!r}")
-        if path.suffix != MODEL_SUFFIX:
-            raise PathRejected(f"only {MODEL_SUFFIX} files are models: {given!r}")
+            raise PathRejected(f"model path must be absolute: {given}")
+        if not _is_model(path):
+            raise PathRejected(f"only {MODEL_SUFFIX} files are models: {given}")
         resolved = path.resolve(strict=False)
         if not any(resolved.is_relative_to(allowed) for allowed in self.allowed_dirs):
-            raise PathRejected(f"model path is outside every allowed directory: {given!r}")
-        if resolved.suffix != MODEL_SUFFIX:
-            raise PathRejected(f"model path links to a file that is not {MODEL_SUFFIX}: {given!r}")
+            raise PathRejected(f"model path is outside every allowed directory: {given}")
+        if not _is_model(resolved):
+            raise PathRejected(f"model path links to a file that is not {MODEL_SUFFIX}: {given}")
         return resolved
+
+
+def _is_model(path: Path) -> bool:
+    return path.suffix.lower() == MODEL_SUFFIX

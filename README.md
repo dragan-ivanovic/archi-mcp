@@ -33,8 +33,8 @@ cd archi-mcp
 uv tool install .
 ```
 
-`uv tool install` puts `archimate-mcp` in `~/.local/bin`. To use pip instead, run `pip install .` in a virtual
-environment.
+`uv tool install` puts `archimate-mcp` in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows). To use pip
+instead, run `pip install .` in a virtual environment. The commands are the same in PowerShell on Windows.
 
 ## Add it to Claude Code
 
@@ -46,6 +46,15 @@ claude mcp add archimate --scope user -- "$(command -v archimate-mcp)" --allowed
 - `--scope user` makes the server available in every project. Leave it out to add it to the current project only.
 - `$(command -v archimate-mcp)` writes the command's absolute path into the configuration, so Claude Code finds it
   even when `~/.local/bin` is not on its `PATH`.
+
+On Windows, in PowerShell:
+
+```powershell
+claude mcp add archimate --scope user -- (Get-Command archimate-mcp).Source --allowed-dir "$HOME\Models"
+```
+
+Model paths on Windows are written as usual, such as `C:\Users\me\Models\as-is.archimate`, or as network paths such
+as `\\server\share\as-is.archimate`. Letter case does not matter, including in the `.archimate` extension.
 
 Check the result with `claude mcp list`, or with `/mcp` inside Claude Code. To remove it, run
 `claude mcp remove archimate --scope user`.
@@ -59,6 +68,13 @@ placeholders, and access types correctly. Install it for Claude Code by copying 
 ```sh
 mkdir -p ~/.claude/skills
 cp -R skills/archimate-mcp ~/.claude/skills/
+```
+
+On Windows, in PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
+Copy-Item -Recurse -Force skills\archimate-mcp "$HOME\.claude\skills\"
 ```
 
 Claude Code then loads it whenever a question is about an ArchiMate model. Other agents can be given the file as

@@ -8,7 +8,7 @@ Purpose:
     Exchange format, model modification, and an HTTP transport can be added later.
 
 Structure:
-  ./.github/workflows/ci.yml: Checks every push and pull request: tests and spec lint
+  ./.github/workflows/ci.yml: Checks every push and pull request: tests on Linux and Windows, and spec lint
   ./CHANGELOG.md: Notable changes in each release
   ./docs: Guides for the people who use the server: user guide, derivation, SQL reference
   ./README.md: What the server offers, and how to install, run, and test it
