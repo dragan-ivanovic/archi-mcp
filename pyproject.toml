@@ -5,7 +5,11 @@ description = "Read-only MCP server that lets an agent analyze ArchiMate models 
 requires-python = ">=3.11"
 dependencies = [
     "defusedxml>=0.7.1",
+    "mcp>=2.4,<3",
 ]
+
+[project.scripts]
+archimate-mcp = "archimate_mcp.server:main"
 
 [dependency-groups]
 dev = [

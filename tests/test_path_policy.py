@@ -1,7 +1,7 @@
 """Checks for src/archimate_mcp/path_policy.sdd.
 
-The scenarios that say "the server exits with a non-zero status" are checked here as a configuration error. The exit
-status itself is checked once the server exists.
+The allowed-directory scenarios live in server.sdd, which checks the exit status; these tests check the
+configuration error behind them.
 """
 
 import builtins
@@ -64,7 +64,7 @@ def test_rejection_reads_no_file(models, tmp_path, no_reads):
         policy_for(models).check(str(tmp_path / "outside.archimate"))
 
 
-# Scenario: several allowed directories
+# Configuration behind the server.sdd scenario: several allowed directories
 def test_several_allowed_directories(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     a.mkdir()
@@ -74,13 +74,13 @@ def test_several_allowed_directories(tmp_path):
     assert policy.check(str(b / "m.archimate")) == (b / "m.archimate").resolve()
 
 
-# Scenario: no allowed directory
+# Configuration behind the server.sdd scenario: no allowed directory
 def test_no_allowed_directory():
     with pytest.raises(ConfigurationError, match="--allowed-dir"):
         PathPolicy.from_allowed_dirs([], log=io.StringIO())
 
 
-# Scenario: relative allowed directory
+# Configuration behind the server.sdd scenario: relative allowed directory
 def test_relative_allowed_directory(tmp_path):
     (tmp_path / "models").mkdir()
     log = io.StringIO()
@@ -95,7 +95,7 @@ def test_allowed_directories_are_logged_to_stderr(models, capsys):
     assert str(models.resolve()) in capsys.readouterr().err
 
 
-# Scenario: allowed directory that cannot be resolved
+# Configuration behind the server.sdd scenario: allowed directory that cannot be resolved
 def test_allowed_directory_that_cannot_be_resolved(tmp_path):
     with pytest.raises(ConfigurationError, match="missing"):
         policy_for(tmp_path / "missing")
