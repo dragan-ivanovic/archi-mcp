@@ -39,6 +39,20 @@ claude mcp add archimate --scope user -- "$(command -v archimate-mcp)" --allowed
 Check the result with `claude mcp list`, or with `/mcp` inside Claude Code. To remove it, run
 `claude mcp remove archimate --scope user`.
 
+## Add the agent skill
+
+[`skills/archimate-mcp/SKILL.md`](skills/archimate-mcp/SKILL.md) tells an agent how to use the tools well: resolve names
+to ids, check paging, keep modeled and derived relationships apart, cite derivation chains, and read specializations,
+placeholders, and access types correctly. Install it for Claude Code by copying the folder:
+
+```sh
+mkdir -p ~/.claude/skills
+cp -R skills/archimate-mcp ~/.claude/skills/
+```
+
+Claude Code then loads it whenever a question is about an ArchiMate model. Other agents can be given the file as
+instructions.
+
 ## Run
 
 ```sh
