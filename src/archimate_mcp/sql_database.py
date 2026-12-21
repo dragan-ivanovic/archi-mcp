@@ -70,7 +70,8 @@ TABLES = (
         _c("placeholder", "INTEGER", "1 when the trimmed name starts with *, a stand-in not filled in yet; else 0."),
         *_FOLDER,
     ), ("id",)),
-    Table("relationships", "One row per modeled relationship. Derived relationships are not in the database.", (
+    Table("relationships", "One row per modeled relationship. Derived relationships are in "
+                           "derived_relationships.", (
         _c("id", "TEXT", "Relationship id, as in the model file."),
         _c("type", "TEXT", "ArchiMate type as Archi names it, such as ServingRelationship."),
         _c("name", "TEXT", "Name; the empty string when the relationship has none."),

@@ -26,7 +26,9 @@ in your own words. Some examples:
 | --- | --- |
 | What something is | "What is Payments Hub, and what is it documented as?" |
 | What it contains and serves | "What does Payments Hub consist of, and what do it and its parts serve?" |
-| What depends on it | "If we retire Payments Hub, what is affected?" |
+| What depends on it | "What depends on Payments Hub?" "If we retire it, what is affected?" |
+| What it affects indirectly | "What depends on Payments Hub, directly or indirectly? Show the path for each." |
+| What it depends on | "What does Payments Hub depend on, directly or through its parts?" |
 | How two things relate | "How is Loan Origination related to the Credit Risk Engine?" |
 | What a view shows | "What is on the view 'Sales – Application Landscape'?" |
 | Where something appears | "Which views show the Customer data object?" |

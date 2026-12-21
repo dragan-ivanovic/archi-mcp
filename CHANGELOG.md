@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- The agent skill and the user guide cover "What does X depend on?", including what X needs through its parts.
+- A SQL query, in the agent skill and the SQL reference, that follows dependencies from an element and its parts in
+  either direction, indirect ones included, with the distance and the previous element of each result.
+
+### Fixed
+
+- The agent skill's recipe for "What depends on X?" read serving and realization in the wrong direction, and so
+  returned what X depends on. It now gives the direction for each relationship type.
+- The SQL schema description says that derived relationships are in `derived_relationships`; it said they were not in
+  the database.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added
