@@ -12,7 +12,11 @@ Must:
     warning is logged to stderr.
   An access relationship has an access type, and an influence relationship an influence strength, only when the file
     gives one. No default is assumed.
+  The access type codes `0`, `1`, `2`, and `3` are read as `write`, `read`, `unspecified`, and `read_write`.
   An element drawn inside a group or another element in a view still appears in the view.
+  Sketch and canvas views hold no ArchiMate concepts and are not represented.
+  A file is rejected when it is not well-formed XML, or when an element or relationship uses a profile that the file
+    does not define.
 
 Must not:
   Resolve external entities or DTDs while parsing a model file.
@@ -54,3 +58,13 @@ Scenario: access relationship without an access type
   Given an access relationship has no access type in the file
   When a client asks for the relationship
   Then it is returned with no access type
+
+Scenario: sketch and canvas views
+  Given a model has a sketch view and a canvas view
+  When a client asks for the views
+  Then neither is returned
+
+Scenario: undefined profile
+  Given an element uses a profile that the file does not define
+  When a client queries the model
+  Then the request is rejected
