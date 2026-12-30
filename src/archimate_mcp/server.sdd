@@ -26,6 +26,7 @@ Depends on:
   The official MCP Python SDK, `mcp`, major version 2
   ./queries.py
   ./duplicates.py
+  ./plateaus.py
   ./derivation.py
   ./sql_database.py
   ./model_store.py
@@ -42,6 +43,7 @@ Exposes:
   `probable_duplicates`: the groups of probable duplicate elements
   `view_contents`: summaries of the elements and relationships in a view
   `views_containing`: summaries of the views in which an element or relationship appears
+  `plateau_members`: summaries of the members of a plateau, each marked as explicit or implicit
   `relationships_between`: the modeled and the derived relationships between two elements
   `relationships_of`: the modeled and the derived relationships that start or end at an element
   `derive_from_relationship`: the relationships derived from a modeled relationship
@@ -61,6 +63,8 @@ Accepts:
   `probable_duplicates`: the model; an optional limit and offset
   `view_contents`: the model and the id of a view; an optional limit and offset
   `views_containing`: the model and the id of an element or relationship; an optional limit and offset
+  `plateau_members`: the model and the id of a plateau; an optional setting for implicit members, `off` when not given,
+    `either`, or `both`; an optional limit and offset
   `relationships_between`: the model and the ids of two elements; an optional maximum chain length; an optional limit
     and offset
   `relationships_of`: the model and the id of an element; an optional direction, `outgoing` when not given or
@@ -76,6 +80,8 @@ Tasks:
   [x] #2 Offer `describe_sql_schema` and `query_sql` once the SQL database exists.
   [x] #3 Add the command-line argument `--sql-timeout`, the number of seconds after which a SQL query is stopped,
     `5` when not given, and use it in place of the fixed limit in ./sql_database.sdd.
+  [x] #4 Offer `plateau_members`, the members of a plateau as ./plateaus.sdd defines them, once that analysis exists. It
+    accepts the model and the id of a plateau, the option for implicit members, and an optional limit and offset.
 
 Scenario: invalid SQL timeout
   When the server is started with `--sql-timeout 0`, `--sql-timeout -1`, or `--sql-timeout inf`

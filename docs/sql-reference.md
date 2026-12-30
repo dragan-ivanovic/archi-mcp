@@ -135,6 +135,20 @@ result at distance 2 or more may be affected, but does not have to be. Associati
 not say read or write, are not followed. The [agent skill](../skills/archimate-mcp/SKILL.md) explains how each
 relationship type is read.
 
+Relationships that touch each plateau without being aggregated by it, with the end that is in the plateau. Add
+`AND i.matched_end = 'both'` to keep those with both ends in it:
+
+```sql
+SELECT p.name AS plateau, s.name AS source, r.type, t.name AS target, i.matched_end
+FROM implicit_plateau_members i
+JOIN elements p ON p.id = i.plateau_id
+JOIN relationships r ON r.id = i.relationship_id
+JOIN concepts s ON s.id = r.source_id
+JOIN concepts t ON t.id = r.target_id
+WHERE p.name = 'Target 2027'
+ORDER BY plateau, source, r.type;
+```
+
 Elements in a sub-folder, at any depth below it:
 
 ```sql
@@ -280,6 +294,16 @@ One row per chain of modeled relationships from which the ArchiMate derivation r
 | `access_type` | TEXT | For derived access relationships, as in relationships; else NULL. |
 | `influence_strength` | TEXT | For derived influence relationships, as in relationships; else NULL. |
 
+### `implicit_plateau_members`
+
+One row per plateau and modeled relationship that touches it without being aggregated by it: its source or target is a member of the plateau. It does not necessarily exist in the architecture state the plateau stands for.
+
+| Column | Type | Holds |
+| --- | --- | --- |
+| `plateau_id` | TEXT | Id of the plateau. |
+| `relationship_id` | TEXT | Id of the relationship. |
+| `matched_end` | TEXT | The end that is a member of the plateau: 'source', 'target', or 'both'. An end that is a relationship with only one end in the plateau does not count towards 'both'. Relationships joined by a junction count as one and share it. |
+
 ### `concepts`
 
 SQL view: one row per element and per relationship, to join relationship ends of either kind.
@@ -298,6 +322,7 @@ SQL view: one row per element and per relationship, to join relationship ends of
 - properties.owner_id = elements.id or relationships.id, by owner_kind
 - elements.specialization = specializations.name AND elements.type = specializations.concept_type (the same for relationships)
 - derived_relationships.source_id and target_id = elements.id (derived relationships always connect elements); json_each(derived_relationships.chain).value = relationships.id
+- implicit_plateau_members.plateau_id = elements.id; implicit_plateau_members.relationship_id = relationships.id
 
 ### Notes
 
@@ -306,4 +331,5 @@ SQL view: one row per element and per relationship, to join relationship ends of
 - Empty text is the empty string; NULL means that a column does not apply or the model does not say.
 - A query is stopped after 5 seconds. The first query that reads derived_relationships also computes it, within the same limit.
 - derived_relationships uses the server's maximum chain length. Modeled relationships are only in relationships, derived ones only in derived_relationships.
+- The explicit members of a plateau are not in implicit_plateau_members: they are the targets of its AggregationRelationship and CompositionRelationship rows in relationships.
 <!-- generated:sql-schema:end -->

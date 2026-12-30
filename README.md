@@ -111,6 +111,7 @@ only when the file changes, so edits in Archi are picked up on the next request 
 | `view_contents` | The elements and relationships shown in a view. |
 | `views_containing` | The views that show an element or relationship. |
 | `probable_duplicates` | Groups of same-type elements whose names match after normalization (case, accents, punctuation, "(copy)"). |
+| `plateau_members` | The elements and relationships in a plateau, optionally with the relationships that only touch it. |
 | `relationships_between` | Modeled and derived relationships between two elements, in either direction. |
 | `relationships_of` | Modeled and derived relationships from an element, or to it, optionally of given types. |
 | `derive_from_relationship` | The relationships derived from chains that include a given modeled relationship. |
@@ -130,6 +131,10 @@ allowed, a query is stopped after 5 seconds (`--sql-timeout`), and nothing is wr
 **Derived relationships** have no id. Each one lists the ids of the modeled relationships in its chain, so it can be
 explained or checked. For example, the structural and serving types given to `relationships_of` return everything an
 element contains and serves, directly or through its parts.
+
+**Plateaus.** `plateau_members` returns what a plateau aggregates or is composed of. Many models leave relationships out
+of plateaus, so `implicit` can add those that touch the plateau: `either` adds relationships with a source or target
+in it, and `both` only those with both ends in it. They are marked as implicit; the default, `off`, adds none.
 
 ## What is supported
 

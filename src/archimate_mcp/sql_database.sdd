@@ -21,6 +21,7 @@ Must:
     `properties`: owner_id, owner_kind, key, value, position
     `derived_relationships`: type, source_id, target_id, chain, chain_length, specialization, access_type,
       influence_strength
+    `implicit_plateau_members`: plateau_id, relationship_id, matched_end
   The database also has `concepts`: id, kind, type, name, with one row for every element and every relationship, so
     that a relationship's ends can be joined whatever their kind.
   Types use Archi's names. A specialization column holds the specialization's name; it identifies a specialization
@@ -44,6 +45,8 @@ Must:
     query is rejected with a reason that points to the derivation operations, which work on one element at a time,
     and later queries that read it are rejected for that version of the model without filling it again. Queries that
     do not read it are not affected.
+  `implicit_plateau_members` holds every implicit member of every plateau, as ./plateaus.sdd defines them. Explicit
+    members are not in it, because `relationships` already shows them.
   A client can get a description of the schema: every table, every column, and what each holds, including how the
     tables join.
   The same description can be given as Markdown, for the documentation.
@@ -62,6 +65,7 @@ Depends on:
   ./model.py
   ./queries.py
   ./derivation.py
+  ./plateaus.py
   Python's standard `sqlite3` module
 
 Forbids:
@@ -70,6 +74,14 @@ Forbids:
 Tasks:
   [ ] #1 Export the database to a file in a directory the server is configured to write to, and return only the
     file's path and the number of rows in each table.
+  [x] #2 Add a table `implicit_plateau_members`: plateau_id, relationship_id, matched_end, with one row for each
+    implicit member of each plateau, as ./plateaus.sdd defines them. Explicit members can already be found in
+    `relationships`.
+
+Scenario: implicit plateau members in SQL
+  Given a plateau that aggregates A, and a flow from A to B
+  When a client selects every row of `implicit_plateau_members`
+  Then one row is returned, with the plateau, the flow, and the matched end `source`
 
 Scenario: count of elements by type
   Given two application components and one application service

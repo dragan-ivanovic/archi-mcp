@@ -18,7 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from archimate_mcp import derivation, duplicates, queries, sql_database
+from archimate_mcp import derivation, duplicates, plateaus, queries, sql_database
 from archimate_mcp.archi_reader import ReaderError
 from archimate_mcp.model import Model
 from archimate_mcp.model_store import ModelStore, ModelUnavailable
@@ -63,6 +63,11 @@ SqlStatement = Annotated[
 Direction = Annotated[
     Literal["outgoing", "incoming"],
     Field(description="outgoing: relationships from the element; incoming: relationships to it."),
+]
+ImplicitMembers = Annotated[
+    Literal["off", "either", "both"],
+    Field(description="Relationships to add as implicit members. off: none; either: those with a source or target in "
+                      "the plateau; both: only those with source and target in it."),
 ]
 
 REJECTIONS = (
@@ -187,6 +192,19 @@ def build_server(
             return queries.paginate(rows, limit, offset)
 
         return answer(groups, model)
+
+    @server.tool(annotations=READ_ONLY)
+    def plateau_members(
+        model: ModelPath,
+        id: Annotated[str, Field(description="Id of the plateau.")],
+        implicit: ImplicitMembers = "off",
+        limit: Limit = None,
+        offset: Offset = 0,
+    ) -> dict[str, Any]:
+        """Summaries of the elements and relationships a plateau aggregates or is composed of (explicit members). On
+        request, also relationships that only touch the plateau (implicit members), with the end that matched. An
+        implicit member does not necessarily exist in the architecture state the plateau stands for."""
+        return answer(plateaus.plateau_members, model, id, implicit=implicit, limit=limit, offset=offset)
 
     @server.tool(annotations=READ_ONLY)
     def relationships_between(

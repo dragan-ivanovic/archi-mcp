@@ -15,7 +15,7 @@ from archimate_mcp.server import build_server
 TOOLS = {
     "get_element", "get_relationship", "get_view", "find_elements", "find_relationships", "find_views",
     "list_specializations", "view_contents", "views_containing", "probable_duplicates", "relationships_between",
-    "relationships_of", "derive_from_relationship", "describe_sql_schema", "query_sql",
+    "relationships_of", "derive_from_relationship", "describe_sql_schema", "query_sql", "plateau_members",
 }
 
 MODEL = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -253,7 +253,11 @@ ANALYSIS = b"""<?xml version="1.0" encoding="UTF-8"?>
     <element xsi:type="archimate:Node" name="N4" id="N4"/>
     <element xsi:type="archimate:Node" name="N5" id="N5"/>
   </folder>
+  <folder name="Implementation &amp; Migration" id="f-im" type="implementation_migration">
+    <element xsi:type="archimate:Plateau" name="Target" id="PL"/>
+  </folder>
   <folder name="Relations" id="f-rel" type="relations">
+    <element xsi:type="archimate:AggregationRelationship" id="PLW" source="PL" target="W"/>
     <element xsi:type="archimate:CompositionRelationship" id="XC" source="X" target="C"/>
     <element xsi:type="archimate:CompositionRelationship" id="CD" source="C" target="D"/>
     <element xsi:type="archimate:ServingRelationship" id="CZ" source="C" target="Z"/>
@@ -316,6 +320,18 @@ async def test_probable_duplicates_through_mcp(analysis):
     assert [e["id"] for e in group["elements"]] == ["S1", "S2"]
 
 
+@pytest.mark.anyio
+async def test_plateau_members_through_mcp(analysis):
+    server = server_for(analysis)
+    model = str(analysis / "a.archimate")
+    default = (await call(server, "plateau_members", model=model, id="PL")).structured_content
+    assert [(i["id"], i["membership"]) for i in default["items"]] == [("W", "explicit")]
+    either = (await call(server, "plateau_members", model=model, id="PL", implicit="either")).structured_content
+    assert [(i["id"], i["matched_end"]) for i in either["items"]] == [("XW", "target"), ("W", None)]
+    for arguments in ({"id": "X"}, {"id": "PL", "implicit": "on"}):
+        assert (await call(server, "plateau_members", model=model, **arguments)).is_error
+
+
 # Scenario: maximum chain length above the server limit
 @pytest.mark.anyio
 async def test_maximum_chain_length_above_the_server_limit(analysis):
@@ -367,7 +383,7 @@ async def test_model_files_stay_unchanged(analysis):
         "view_contents": {"id": "nope"}, "views_containing": {"id": "X"}, "probable_duplicates": {},
         "relationships_between": {"id_a": "X", "id_b": "D"}, "relationships_of": {"id": "X"},
         "derive_from_relationship": {"id": "XC"}, "describe_sql_schema": {},
-        "query_sql": {"sql": "SELECT count(*) FROM elements"},
+        "query_sql": {"sql": "SELECT count(*) FROM elements"}, "plateau_members": {"id": "PL", "implicit": "either"},
     }
     assert set(calls) == TOOLS
     async with Client(server_for(analysis)) as client:
@@ -389,7 +405,7 @@ async def test_query_sql_through_mcp(analysis):
     page = result.structured_content
     assert page["columns"] == ["type", "n"]
     assert page["items"] == [["ApplicationComponent", 3], ["ApplicationService", 4]]
-    assert (page["total"], page["limit"], page["offset"]) == (3, 2, 0)
+    assert (page["total"], page["limit"], page["offset"]) == (4, 2, 0)
 
 
 @pytest.mark.anyio
@@ -397,7 +413,7 @@ async def test_describe_sql_schema_through_mcp(analysis):
     result = await call(server_for(analysis), "describe_sql_schema", model=str(analysis / "a.archimate"))
     tables = {t["name"] for t in result.structured_content["tables"]}
     assert tables == {"elements", "relationships", "views", "view_members", "specializations", "properties",
-                      "derived_relationships", "concepts"}
+                      "derived_relationships", "implicit_plateau_members", "concepts"}
 
 
 @pytest.mark.anyio

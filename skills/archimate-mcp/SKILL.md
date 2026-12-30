@@ -38,6 +38,7 @@ user edits the model in Archi and saves, the next call sees the change.
 | `relationships_of` | Get an element's modeled and derived relationships, `outgoing` (default) or `incoming`, optionally of given `types`. |
 | `relationships_between` | Get the modeled and derived relationships between two elements, in both directions. |
 | `derive_from_relationship` | Get what a modeled relationship implies through derivation. |
+| `plateau_members` | Get what a plateau aggregates or is composed of, and with `implicit` also the relationships that touch it. |
 | `probable_duplicates` | Get groups of same-type elements whose names match after normalization. |
 | `describe_sql_schema` | Read the tables and columns of the model's SQL database before writing SQL. |
 | `query_sql` | Run one read-only SQLite query: counts, groupings, gaps, and anything the filters above cannot express. |
@@ -204,6 +205,21 @@ chain length, which is an answer in itself; it may also mean the model is incomp
 
 **What is shown in view V?** `find_views` by name, then `view_contents`. To find where an element appears, use
 `views_containing`. A view is a picture someone drew: an element missing from a view still exists in the model.
+
+**What is in plateau P?** Resolve P with `find_elements` and `types` = `Plateau`, then call `plateau_members`. By default
+it returns explicit members only: what P aggregates or is composed of. Modelers often leave relationships out, so when
+the question covers relationships, set `implicit`, and tell the user that you did:
+
+- `either` adds relationships with a source or target in P. They touch P; they do not necessarily exist in the state P
+  stands for, because the other end may be retired or not yet introduced. Never call them part of the target state.
+- `both` adds only relationships with both ends in P. An end that is itself a relationship counts only when that
+  relationship is an explicit member or has both of its own ends in P. Use it for questions about the architecture state itself.
+- Keep explicit and implicit members apart in the answer, and give the `matched_end` of implicit ones. Relationships
+  joined by a junction count as one, so a leg can be implicit although neither of its own ends is in P.
+- Membership is direct. The contents of a grouping or plateau inside P are not returned; look them up separately.
+- For all plateaus at once, use the SQL table `implicit_plateau_members`; explicit members are in `relationships`.
+
+Being in a plateau does not say whether an element is new, changed, or only used there. Say so if it matters.
 
 **What does this relationship imply?** `derive_from_relationship` with the relationship's id.
 
