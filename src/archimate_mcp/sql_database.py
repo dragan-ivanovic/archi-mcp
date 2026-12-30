@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from archimate_mcp import derivation, queries
+from archimate_mcp import derivation, plateaus, queries
 from archimate_mcp.model import Element, Model, Relationship
 
 TIME_LIMIT = 5  # seconds, when the server gives no --sql-timeout
@@ -125,6 +125,15 @@ TABLES = (
         _c("access_type", "TEXT", "For derived access relationships, as in relationships; else NULL."),
         _c("influence_strength", "TEXT", "For derived influence relationships, as in relationships; else NULL."),
     )),
+    Table("implicit_plateau_members", "One row per plateau and modeled relationship that touches it without being "
+                                      "aggregated by it: its source or target is a member of the plateau. It does "
+                                      "not necessarily exist in the architecture state the plateau stands for.", (
+        _c("plateau_id", "TEXT", "Id of the plateau."),
+        _c("relationship_id", "TEXT", "Id of the relationship."),
+        _c("matched_end", "TEXT", "The end that is a member of the plateau: 'source', 'target', or 'both'. "
+                                  "An end that is a relationship with only one end in the plateau does not count "
+                                  "towards 'both'. Relationships joined by a junction count as one and share it."),
+    ), ("plateau_id", "relationship_id")),
 )
 
 CONCEPTS = Table("concepts", "SQL view: one row per element and per relationship, to join relationship ends of either "
@@ -138,6 +147,7 @@ CONCEPTS = Table("concepts", "SQL view: one row per element and per relationship
 _INDEXES = (
     ("elements", "type"), ("relationships", "source_id"), ("relationships", "target_id"),
     ("view_members", "member_id"), ("properties", "owner_id"), (DERIVED, "source_id"), (DERIVED, "target_id"),
+    ("implicit_plateau_members", "relationship_id"),
 )
 
 JOINS = (
@@ -149,6 +159,7 @@ JOINS = (
     "(the same for relationships)",
     "derived_relationships.source_id and target_id = elements.id (derived relationships always connect elements); "
     "json_each(derived_relationships.chain).value = relationships.id",
+    "implicit_plateau_members.plateau_id = elements.id; implicit_plateau_members.relationship_id = relationships.id",
 )
 
 
@@ -170,6 +181,8 @@ def describe_schema(*, time_limit: float = TIME_LIMIT) -> dict[str, Any]:
             "computes it, within the same limit.",
             "derived_relationships uses the server's maximum chain length. Modeled relationships are only in "
             "relationships, derived ones only in derived_relationships.",
+            "The explicit members of a plateau are not in implicit_plateau_members: they are the targets of its "
+            "AggregationRelationship and CompositionRelationship rows in relationships.",
         ],
     }
 
@@ -248,6 +261,9 @@ def _fill(db: sqlite3.Connection, model: Model) -> None:
         for item, owner_kind in owners
         for key, values in item.properties.items()
         for position, value in enumerate(values)
+    ])
+    db.executemany("INSERT INTO implicit_plateau_members VALUES (?, ?, ?)", [
+        (m.plateau, m.relationship, m.matched_end) for m in plateaus.all_implicit_members(model)
     ])
 
 

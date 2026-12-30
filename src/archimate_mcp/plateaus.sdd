@@ -1,0 +1,143 @@
+Spec: Plateaus
+
+Purpose:
+  Find the elements and relationships that are members of a plateau, including, on request, the relationships that the
+    model does not place in the plateau but that touch it.
+
+Owns:
+  ./plateaus.py
+  /tests/test_plateaus.py
+
+Must:
+  An explicit member of a plateau is an element or relationship that is the target of a modeled aggregation or
+    composition from that plateau. Membership is direct: the contents of a member, such as a grouping or another
+    plateau, are not members because of it.
+  The Endpoint Membership rule: a relationship that is not an explicit member of a plateau is an implicit member of it
+    when its source or its target is a member of that plateau, explicit or implicit. Implicit membership means that the
+    relationship touches the plateau, not that it exists in the architecture state the plateau stands for.
+  Membership is decided for each plateau separately, so a relationship can be a member of several plateaus, explicit in
+    some and implicit in others.
+  Relationships that start or end at an implementation and migration element (plateau, gap, work package, deliverable,
+    or implementation event) take no part in the Endpoint Membership rule, neither as implicit members nor as
+    relationships joined by a junction.
+  For the Endpoint Membership rule, relationships joined by junctions, directly or through other junctions, count as one
+    relationship. Its sources and targets are those of the joined relationships that are not junctions. When one of
+    them is a member of the plateau, every joined relationship that is not an explicit member is an implicit member. A
+    junction never counts as a matching source or target, even when it is an explicit member.
+  Each implicit member gives its matched end: `source`, `target`, or `both`. Joined relationships share one matched end.
+    It is `both` only when a source and a target are each fully in the plateau: an explicit member, or an implicit
+    member whose own matched end is `both`. When the source and the target are both members but not both fully in, the
+    matched end is the one that is, or `source` when neither is.
+  A client can get the members of a plateau. The implicit members returned depend on an option: `off`, when not given,
+    returns none; `either` returns all of them; `both` returns those whose matched end is `both`. The option does not
+    change which relationships are members.
+  Each member is returned once, as a summary marked as explicit or implicit.
+  A request for the members of anything other than a plateau of the model is rejected.
+
+Must not:
+  Treat an element as an implicit member.
+  Treat a derived relationship as a member, or use implicit membership to derive relationships.
+
+Depends on:
+  ./model.py
+  ./queries.py
+
+Tasks:
+  [x] #1 Find the explicit and implicit members of a plateau in ./plateaus.py, with a test for each scenario.
+
+Scenario: explicit members
+  Given a plateau with an aggregation to element A and a composition to element B
+  When a client asks for the members of the plateau
+  Then A and B are returned, marked as explicit
+
+Scenario: relationship as an explicit member
+  Given a plateau with an aggregation to a flow from A to B
+  When a client asks for the members of the plateau
+  Then the flow is returned, marked as explicit
+  And neither A nor B is returned
+
+Scenario: implicit members are off by default
+  Given a plateau that aggregates A, and a flow from A to B
+  When a client asks for the members of the plateau without giving the option
+  Then only A is returned
+
+Scenario: one endpoint in the plateau
+  Given a plateau that aggregates A, a flow from A to B, and a serving from C to A
+  When a client asks for the members of the plateau with the option `either`
+  Then the flow is returned as implicit, with the matched end `source`
+  And the serving is returned as implicit, with the matched end `target`
+  And neither B nor C is returned
+
+Scenario: only relationships with both endpoints in the plateau
+  Given a plateau that aggregates A and B, a flow from A to B, and a flow from A to C
+  When a client asks for the members of the plateau with the option `both`
+  Then the flow from A to B is returned as implicit, with the matched end `both`
+  And the flow from A to C is not returned
+
+Scenario: explicit member with a matching endpoint
+  Given a plateau that aggregates A and a flow from A to B
+  And that flow is also aggregated by the plateau
+  When a client asks for the members of the plateau with the option `either`
+  Then the flow is returned once, marked as explicit
+
+Scenario: relationship in several plateaus
+  Given a plateau P1 that aggregates A, a plateau P2 that aggregates B, and a flow from A to B
+  When a client asks for the members of each plateau with the option `either`
+  Then the flow is an implicit member of P1, with the matched end `source`
+  And the flow is an implicit member of P2, with the matched end `target`
+
+Scenario: explicit in one plateau and implicit in another
+  Given a plateau P1 that aggregates a flow from A to B, and a plateau P2 that aggregates B
+  When a client asks for the members of each plateau with the option `either`
+  Then the flow is an explicit member of P1 and an implicit member of P2
+
+Scenario: links of plateaus are not members
+  Given plateaus P1 and P2 that both aggregate A, and a work package with an association to A
+  When a client asks for the members of P1 with the option `either`
+  Then only A is returned
+
+Scenario: contents of a member
+  Given a plateau that aggregates a grouping, a composition from the grouping to A, and a flow from A to B
+  When a client asks for the members of the plateau with the option `either`
+  Then the grouping is returned as explicit
+  And the composition is returned as implicit, with the matched end `source`
+  And neither A nor the flow is returned
+
+Scenario: relationship that connects to a member relationship
+  Given a plateau that aggregates A, a flow from A to B, and an association from C to that flow
+  When a client asks for the members of the plateau with the option `either`
+  Then the flow is returned as implicit, with the matched end `source`
+  And the association is returned as implicit, with the matched end `target`
+
+Scenario: relationship that connects to a relationship with one endpoint in the plateau
+  Given a plateau that aggregates A and B, a flow from B to C, and an association from A to that flow
+  When a client asks for the members of the plateau with the option `either`
+  Then the flow is returned as implicit, with the matched end `source`
+  And the association is returned as implicit, with the matched end `source`
+
+Scenario: relationship that connects to a relationship with both endpoints in the plateau
+  Given a plateau that aggregates A and B, a flow from A to B, and an association from A to that flow
+  When a client asks for the members of the plateau with the option `both`
+  Then the flow and the association are returned as implicit, with the matched end `both`
+
+Scenario: relationships joined by a junction
+  Given a plateau that aggregates A
+  And triggerings from A to a junction, from C to the junction, and from the junction to B
+  When a client asks for the members of the plateau with the option `either`
+  Then all three triggerings are returned as implicit, with the matched end `source`
+
+Scenario: relationships joined through two junctions
+  Given a plateau that aggregates A and B
+  And triggerings from A to a junction, from that junction to a second junction, and from the second junction to B
+  When a client asks for the members of the plateau with the option `both`
+  Then all three triggerings are returned as implicit, with the matched end `both`
+
+Scenario: junction as the only member
+  Given a plateau that aggregates a junction, and triggerings from A to the junction and from the junction to B
+  When a client asks for the members of the plateau with the option `either`
+  Then only the junction is returned
+
+Scenario: members of something that is not a plateau
+  Given an application component
+  When a client asks for its members as a plateau
+  Then the request is rejected

@@ -240,6 +240,15 @@ def test_derived_relationships_cannot_be_changed():
     assert db.query("SELECT count(*) FROM derived_relationships")["items"] == [[1]]
 
 
+# Scenario: implicit plateau members in SQL
+def test_implicit_plateau_members_in_sql():
+    m = build([element("P", "Plateau"), element("A"), element("B")],
+              [Relationship(id="pa", type="AggregationRelationship", source="P", target="A"),
+               Relationship(id="f", type="FlowRelationship", source="A", target="B")])
+    assert rows(m, "SELECT plateau_id, relationship_id, matched_end FROM implicit_plateau_members") == [
+        ["P", "f", "source"]]
+
+
 # Scenario: database follows the model file
 def test_database_follows_the_model_file(tmp_path):
     path = tmp_path / "m.archimate"
@@ -296,7 +305,7 @@ def test_schema_can_be_inspected():
     db = sql.SqlDatabase(build([element("a")]))
     names = [r[0] for r in db.query("SELECT name FROM pragma_table_info('elements')")["items"]]
     assert names[:3] == ["id", "type", "name"]
-    assert db.query("SELECT count(*) FROM sqlite_master WHERE type = 'table'")["items"] == [[7]]
+    assert db.query("SELECT count(*) FROM sqlite_master WHERE type = 'table'")["items"] == [[8]]
 
 
 def test_extensions_cannot_be_loaded():

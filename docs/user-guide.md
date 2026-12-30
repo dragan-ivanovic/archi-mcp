@@ -32,6 +32,7 @@ in your own words. Some examples:
 | How two things relate | "How is Loan Origination related to the Credit Risk Engine?" |
 | What a view shows | "What is on the view 'Sales – Application Landscape'?" |
 | Where something appears | "Which views show the Customer data object?" |
+| What is in a plateau | "What is in the plateau 'Target 2027'? Include the relationships that touch it." |
 | Counts and gaps | "How many application components does each folder have?" "Which elements are in no view?" |
 | Model quality | "Are there probable duplicates?" "Which access relationships do not say read or write?" |
 | Specializations | "Which specializations are defined, and how often is each used?" |
@@ -47,6 +48,13 @@ the [SQL reference](sql-reference.md).
   which drawn relationship to look at. See [How derived relationships are found](derivation.md).
 - **Names and ids.** Names are not unique. When a name matches several elements, Claude should say so and ask, or
   give the type and id of the one it used.
+- **Explicit or implicit plateau members.** Explicit members are what the plateau aggregates or is composed of. When
+  you ask for relationships that touch a plateau, those that are not explicit members are reported as implicit, with
+  the end that is in the plateau: source, target, or both. An implicit member with one end in the plateau does not
+  necessarily exist in that architecture state: its other end may already be retired. For state analysis, ask for
+  relationships with both ends in the plateau; one attached to a relationship that has only one end in it is left out
+  too. What a member contains is not included, such as the elements in a
+  grouping. Relationships joined by a junction count as one.
 - **Placeholders.** Elements whose name starts with `*` are stand-ins not filled in yet, and are reported as such.
 - **Unknown is not a default.** An access relationship that does not say read or write is reported as unknown, even
   though Archi shows such relationships as write.

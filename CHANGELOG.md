@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `plateau_members` returns the members of a plateau. With `implicit` set to `either` or `both`, it also returns the
+  relationships that touch the plateau without being aggregated by it, marked as implicit with the end that matched.
+- The SQL table `implicit_plateau_members` holds the same implicit members for every plateau in the model.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added
